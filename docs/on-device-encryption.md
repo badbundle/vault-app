@@ -99,7 +99,8 @@ These are facts from the code and from the prototypes described in the [appendix
   `secure_delete = FAST` leaves whole freed pages (a long note's overflow pages) intact on the freelist. The
   app keeps the store open all session, and SQLite only checkpoints automatically at about 1,000 WAL pages. Since
   VAULT-55, the store runs `VACUUM` and `wal_checkpoint(TRUNCATE)` on a second connection straight after a
-  deletion (killphrase, single item, delete all, override import) or a killphrase or search passphrase change,
+  deletion (killphrase, single item, delete all, override import), a merge import, which can replace an item's
+  killphrase or search passphrase or encrypt a note, or a killphrase or search passphrase change,
   and again at launch if there are freed pages (`PersistedStoreScrubber`). Edits still leave the old version on
   freed pages until the next launch. Each scrub, at launch too, first deletes the history SwiftData keeps of every
   save in Core Data's `ATRANSACTION` and `ACHANGE` tables (which item was saved, which of its fields changed, and

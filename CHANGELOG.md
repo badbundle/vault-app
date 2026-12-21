@@ -23,6 +23,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Fixed
 
+- In a vault without an App Lock Password, merging a backup left what it replaced in the store's files until Vault next opened: an item's old killphrase or search passphrase, or the text of a note the backup has encrypted. Merging now cleans the files straight away, as deleting an item, changing a killphrase and Import & Override already did
 - The Mac app could crash the first time a counter-based code's row was drawn while the window was being laid out, such as during a resize. Registering the codes' previews to be cleared when Vault locks could make the list draw itself again before the previews were ready. The previews are now made at launch, and registering them redraws nothing, on iOS too
 - On iOS 27.2, in a vault without an App Lock Password, merging a backup could take a tag off an item the backup didn't have. It took the item editing, Import & Override giving it the tag, then a merge giving another item the same tag. A merge now starts from what's saved, staged on its own as Import & Override already was, so a failed merge also leaves nothing to undo
 - After a widget had used a counter-based code, the next tap on it in the app could show a code already used, as the app counted on from the counter it last saw rather than the one the vault holds. Each tap now shows the code for the counter the vault holds once it's moved on. If moving the counter on failed, the code's button also stayed off until the app was opened again; it can now be tapped again at once
