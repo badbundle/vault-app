@@ -59,6 +59,11 @@ public final class AppLockService {
     /// When the app last went to the background unlocked, while it has yet to come back: what `delay` counts from.
     @ObservationIgnored private var wentToBackgroundAt: ContinuousClock.Instant?
     @ObservationIgnored private var isAuthenticationUnderway = false
+    /// Whether the App Lock Password is being set, from its prompt on, and so the vault encrypted with it.
+    @ObservationIgnored private var isSettingPassword = false
+    /// Whether the device locked, or the app went to the background, while the password was being set. Nothing that
+    /// happened then locked the vault, as it wasn't encrypted yet, so the app locks once it is.
+    @ObservationIgnored private var leftWhileSettingPassword = false
     @ObservationIgnored private var actionsAwaitingUnlock = [@MainActor () -> Void]()
     /// The unlock started when the app became active, kept so tests can wait for it.
     @ObservationIgnored private(set) var automaticUnlock: Task<Void, Never>?
@@ -157,6 +162,9 @@ public final class AppLockService {
     }
 
     private func didEnterBackground() {
+        if isSettingPassword {
+            leftWhileSettingPassword = true
+        }
         guard isEnabled else { return }
         if isLocked || delay == .immediately {
             lock()
@@ -218,8 +226,12 @@ public final class AppLockService {
 
     /// Locks the app, and the vault with it, as the device locks, whatever the delay, while the App Lock Password is
     /// set: its keys don't stay in memory while the device is locked. The app asks for device authentication and the
-    /// password when it next comes back. Without the password, the delay stands.
+    /// password when it next comes back. Without the password, the delay stands, unless the password is being set:
+    /// the app locks once it's set.
     public func deviceWillLock() {
+        if isSettingPassword {
+            leftWhileSettingPassword = true
+        }
         guard isPasswordSet else { return }
         lock()
     }
@@ -466,6 +478,13 @@ public final class AppLockService {
     public func setPassword(_ password: String, deletingSetAsideVaults: Bool = false) async throws -> Bool {
         let passwordService = try passwordServiceForSettings()
         guard !isPasswordSet else { throw AppLockPasswordUnavailableError() }
+        // From before the prompt, so leaving between it passing and this going on counts too.
+        isSettingPassword = true
+        leftWhileSettingPassword = false
+        defer {
+            isSettingPassword = false
+            leftWhileSettingPassword = false
+        }
         guard await authenticateToChangeSettings(reason: "Set App Lock Password") else { return false }
         isChangingSettings = true
         let generation = lockGeneration
@@ -476,7 +495,11 @@ public final class AppLockService {
             // The app locked while the vault was converted. The lock found the plain store, which it doesn't lock, and
             // the conversion then opened the encrypted vault, perhaps after the user had authenticated again: lock the
             // app and the vault now, so the password is asked for.
-            if generation != lockGeneration {
+            //
+            // Or the device locked, or the app went to the background, with a Require Unlock delay or the lock off.
+            // Neither locked the plain store, and the delay counts from before there was a password: coming back
+            // within it mustn't show the encrypted vault without asking for it.
+            if generation != lockGeneration || (isPasswordSet && leftWhileSettingPassword) {
                 lock()
             }
         }

@@ -105,6 +105,70 @@ struct AppLockPasswordVaultTests {
         }
     }
 
+    /// With a Require Unlock delay, the device locking and the app going to the background while the vault is
+    /// encrypted lock nothing: it isn't encrypted yet, and the delay counts from before there was a password. So the
+    /// vault locks once the password is set, and coming back within the delay asks for the password.
+    @Test
+    func setPassword_deviceLocksWhileTheVaultIsEncrypted_locksTheVaultOnceSet() async throws {
+        try await withTemporaryDirectory { directory in
+            let sut = try await SUT(directory: directory, isLockEnabled: true, delay: .fifteenMinutes)
+            await sut.appLock.unlock()
+            let item = try await sut.insertItem()
+            let appLock = sut.appLock
+            sut.plainStore.whileReleasing = {
+                appLock.deviceWillLock()
+                appLock.scenePhaseDidChange(to: .background)
+            }
+
+            #expect(try await sut.appLock.setPassword(Self.password))
+            await sut.appLock.vaultLock?.value
+            sut.appLock.scenePhaseDidChange(to: .inactive)
+            sut.appLock.scenePhaseDidChange(to: .active)
+
+            #expect(sut.appLock.isLocked)
+            #expect(await sut.session.isLocked)
+            await sut.appLock.automaticUnlock?.value
+            #expect(sut.appLock.state == .locked(.init(step: .password)))
+            await sut.appLock.unlock(password: Self.password)
+            #expect(sut.appLock.state == .unlocked)
+            #expect(try await sut.itemIDs() == [item])
+        }
+    }
+
+    /// The same when the password is turned back on: with it off, the device locking and the app going to the
+    /// background within the delay lock nothing either, so the vault locks once it's on.
+    @Test
+    func setPassword_turnedBackOn_deviceLocksMeanwhile_locksTheVaultOnceSet() async throws {
+        try await withTemporaryDirectory { directory in
+            let sut = try await SUT(directory: directory, isLockEnabled: true, delay: .fifteenMinutes)
+            await sut.appLock.unlock()
+            let item = try await sut.insertItem()
+            #expect(try await sut.appLock.setPassword(Self.password))
+            #expect(try await sut.appLock.turnOffPassword(current: Self.password) == .accepted)
+            try #require(sut.service.mode == .deviceKey)
+            try #require(!sut.appLock.isLocked)
+            let appLock = sut.appLock
+            sut.systemSurfaces.whileClearing = {
+                appLock.deviceWillLock()
+                appLock.scenePhaseDidChange(to: .background)
+            }
+
+            #expect(try await sut.appLock.setPassword(Self.password))
+            await sut.appLock.vaultLock?.value
+            sut.appLock.scenePhaseDidChange(to: .inactive)
+            sut.appLock.scenePhaseDidChange(to: .active)
+
+            #expect(sut.service.mode == .password)
+            #expect(sut.appLock.isLocked)
+            #expect(await sut.session.isLocked)
+            await sut.appLock.automaticUnlock?.value
+            #expect(sut.appLock.state == .locked(.init(step: .password)))
+            await sut.appLock.unlock(password: Self.password)
+            #expect(sut.appLock.state == .unlocked)
+            #expect(try await sut.itemIDs() == [item])
+        }
+    }
+
     /// A launch starts locked however long the delay, even when the vault was left open.
     @Test
     func relaunch_withTheVaultLeftOpen_startsLockedWhateverTheDelay() async throws {
