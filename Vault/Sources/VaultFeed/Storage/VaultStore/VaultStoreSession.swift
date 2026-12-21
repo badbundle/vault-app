@@ -235,7 +235,8 @@ extension VaultStoreSession: VaultStoreWriter {
 }
 
 extension VaultStoreSession: VaultStoreHOTPIncrementer {
-    public func incrementCounter(id: Identifier<VaultItem>) async throws {
+    @discardableResult
+    public func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         try await withStore { store in
             try await store.incrementCounter(id: id)
         }

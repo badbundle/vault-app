@@ -446,8 +446,10 @@ private actor FakeVaultStoreReader: VaultStoreHOTPIncrementer, VaultStoreReader 
         }
     }
 
-    func incrementCounter(id: Identifier<VaultItem>) async throws {
+    @discardableResult
+    func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         incrementedIDs.append(id)
+        return nil
     }
 
     var hasAnyItems: Bool {

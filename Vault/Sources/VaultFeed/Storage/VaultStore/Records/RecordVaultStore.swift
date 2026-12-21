@@ -277,7 +277,8 @@ extension RecordVaultStore: VaultStoreWriter {
 extension RecordVaultStore: VaultStoreHOTPIncrementer {
     /// Advances the stored counter of an OTP item. A code with no counter (a TOTP code) is left as it is, and the
     /// item's updated date doesn't change, as in the SwiftData store.
-    func incrementCounter(id: Identifier<VaultItem>) async throws {
+    @discardableResult
+    func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         try await change { state in
             guard let index = state.items.firstIndex(where: { $0.id == id.rawValue }) else {
                 throw Error.itemNotFound
@@ -290,6 +291,7 @@ extension RecordVaultStore: VaultStoreHOTPIncrementer {
             }
             otp.counter = otp.counter.map { $0 + 1 }
             state.items[index].otpDetails = otp
+            return otp.counter.map { UInt64($0) }
         }
     }
 }
@@ -410,20 +412,23 @@ extension RecordVaultStore: VaultTagStoreWriter {
 // MARK: - VaultStoreImporter
 
 extension RecordVaultStore: VaultStoreImporter {
-    /// Imports every tag in the payload, and each item that's newer than the stored item with its id.
+    /// Imports every tag in the payload, and each item that's newer than the stored item with its id, keeping the
+    /// higher counter of a HOTP code (`VaultItemMerge`).
     ///
     /// Throws, changing nothing, if a stored item doesn't decode, because its updated date can't be compared.
     func importAndMergeVault(payload: VaultApplicationPayload) async throws {
         let currentDate = currentDate
         try await change { state in
             let decoder = PersistedVaultItemDecoder()
-            let storedUpdatedDates = try state.items.reduce(into: [UUID: Date]()) { dates, record in
-                dates[record.id] = try decoder.decode(record: record).metadata.updated
+            let stored = try state.items.map { try decoder.decode(record: $0) }
+            let merge = VaultItemMerge(payload: payload.items, stored: stored)
+            for (id, counter) in merge.countersToAdvance {
+                guard let index = state.items.firstIndex(where: { $0.id == id.rawValue }),
+                      let counter = Int64(exactly: counter)
+                else { continue }
+                state.items[index].otpDetails?.counter = counter
             }
-            let itemsToImport = payload.items.filter {
-                $0.metadata.updated > storedUpdatedDates[$0.id.rawValue, default: .distantPast]
-            }
-            try state.importing(tags: payload.tags, items: itemsToImport, currentDate: currentDate)
+            try state.importing(tags: payload.tags, items: merge.itemsToImport, currentDate: currentDate)
         }
     }
 

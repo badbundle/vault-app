@@ -186,7 +186,6 @@ struct HOTPCodePreviewView<ButtonView: View>: View {
                         hotpGenerator: .init(secret: Data()),
                     ),
                     timer: IntervalTimerImpl(),
-                    initialCounter: 0,
                     incrementerStore: VaultStoreHOTPIncrementerMock(),
                 ),
             ),

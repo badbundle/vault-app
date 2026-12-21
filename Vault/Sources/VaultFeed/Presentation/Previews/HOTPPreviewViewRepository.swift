@@ -49,7 +49,6 @@ public final class HOTPPreviewViewRepositoryImpl: HOTPPreviewViewRepository {
                 id: id,
                 codePublisher: makeCodePublisher(id: id, code: code),
                 timer: timer,
-                initialCounter: code.counter,
                 incrementerStore: store,
             )
         }

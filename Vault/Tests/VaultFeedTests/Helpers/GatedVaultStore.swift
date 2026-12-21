@@ -78,8 +78,10 @@ actor GatedVaultStore: CompleteVaultStore {
         await enter("delete")
     }
 
-    func incrementCounter(id _: Identifier<VaultItem>) async throws {
+    @discardableResult
+    func incrementCounter(id _: Identifier<VaultItem>) async throws -> UInt64? {
         await enter("incrementCounter")
+        return nil
     }
 
     func replaceEncryptedItem(
