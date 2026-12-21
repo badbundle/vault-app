@@ -106,7 +106,9 @@ public actor iCloudDriveProvider: BackupStorageProvider {
     /// Writes the backup to a hidden temp file first, then moves it into place, which fails rather than replace a
     /// file that's there: that could be another vault's backup (MANIFESTO C10). A file only in iCloud for now counts
     /// as there.
-    public func write(data: Data, filename: String) async throws {
+    @discardableResult
+    public func write(data: Data, filename: String) async throws -> Data {
+        let destination = try JSONEncoder().encode(config)
         let folderURL = try accessFolder()
         defer { folderURL.stopAccessingSecurityScopedResource() }
 
@@ -124,6 +126,7 @@ public actor iCloudDriveProvider: BackupStorageProvider {
             }
             throw AutoBackupError.writeFailed(reason: error.localizedDescription)
         }
+        return destination
     }
 
     public func listBackups() async throws -> [BackupFileInfo] {

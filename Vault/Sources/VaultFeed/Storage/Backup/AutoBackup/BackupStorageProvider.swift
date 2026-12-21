@@ -57,8 +57,10 @@ public protocol BackupStorageProvider: Identifiable, Sendable {
     /// - Parameters:
     ///   - data: The PDF backup data to write.
     ///   - filename: The filename to use (e.g., "vault-auto-backup-2025-01-11.pdf").
+    /// - Returns: The configuration it wrote with, which `delete(filename:writtenWith:)` takes.
     /// - Throws: `AutoBackupError.backupFileExists` if a file with that name is there already.
-    func write(data: Data, filename: String) async throws
+    @discardableResult
+    func write(data: Data, filename: String) async throws -> Data
 
     /// List all backup files in the configured location.
     /// - Returns: Array of backup file information, sorted by date (newest first).
