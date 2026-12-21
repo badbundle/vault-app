@@ -10,7 +10,7 @@ import Testing
 /// overwritten, and what the user sees: a wrong password, or an error.
 extension VaultUnlockServiceTests {
     /// A file that isn't a slot file any more, or is the wrong length, is refused before the attempt is counted or
-    /// anything is derived (E1, E2, E3).
+    /// anything is derived (E2), as is one whose version is above this one, most likely a newer app's (E3).
     @Test(arguments: [
         DamageCase(.emptied, throws: .notASlotFile),
         DamageCase(.truncated(toLength: 7), throws: .notASlotFile),
@@ -22,13 +22,7 @@ extension VaultUnlockServiceTests {
         ),
         DamageCase(.truncated(toLength: fileLength - 1), throws: .malformed),
         DamageCase(.appended(Data([0])), throws: .malformed),
-        DamageCase(region: .magic, throws: .notASlotFile),
-        DamageCase(region: .version, throws: .unsupportedVersion(0)),
-        DamageCase(region: .slotCount, throws: .malformed),
-        DamageCase(region: .slotSize, throws: .malformed),
-        DamageCase(region: .kdfID, throws: .malformed),
-        DamageCase(region: .zeroGap, throws: .malformed),
-        DamageCase(region: .reserved, throws: .malformed),
+        DamageCase(.overwritten(atOffset: 8, with: Data([0, 2])), throws: .unsupportedVersion(2)),
     ])
     func unlock_fileThatIsntASlotFileAnyMore_throwsBeforeCountingAndLeavesTheFile(damage: DamageCase) async throws {
         let sut = try makeSUT(vaults: [.init(password: "real", slot: realSlot, items: [uniqueVaultItem()])])
@@ -42,6 +36,73 @@ extension VaultUnlockServiceTests {
         #expect(!sut.log.value.contains("count the attempt"))
         #expect(!sut.log.value.contains("derive"))
         #expect(await sut.session.isLocked)
+    }
+
+    /// A header damaged only in fields with one right value is put back as the file is read, so every password,
+    /// right, duress or wrong, does the same work as with a header that isn't damaged, in the same order: the attempt
+    /// counted, one derivation, a trial of every slot, and one body, held to the same deadline. The right password and
+    /// the duress one open their vaults, and a wrong one is wrong, just as with the header intact. The file is left as
+    /// it was (E3).
+    @Test
+    func unlock_headerDamagedInFieldsWithOneRightValue_doesTheSameWorkForEveryPassword() async throws {
+        let regions: [SlotFileRegion?] = [nil, .magic, .version, .slotCount, .slotSize, .kdfID, .zeroGap, .reserved]
+        var work = [[String]]()
+        var waits = [[Duration]]()
+        for region in regions {
+            for password in ["real", "duress", "wrong"] {
+                let real = uniqueVaultItem()
+                let duress = uniqueVaultItem()
+                let sut = try makeSUT(vaults: [
+                    .init(password: "real", slot: realSlot, items: [real]),
+                    .init(password: "duress", slot: duressSlot, items: [duress]),
+                ])
+                let before = try region.map { try sut.damageFile(region: $0) }
+                let start = sut.clock.now
+
+                let result = try await sut.service.unlock(password: password)
+
+                let what = "\(region?.testDescription ?? "intact"), \(password)"
+                if password == "wrong" {
+                    #expect(result == .wrongPassword(reachesEraseThreshold: false), "\(what)")
+                } else {
+                    #expect(result == .unlocked, "\(what)")
+                    let opened = try await sut.session.retrieve(query: .init()).items.map(\.id)
+                    #expect(opened == [password == "real" ? real.id : duress.id], "\(what)")
+                }
+                if let before {
+                    #expect(try sut.fileSystem.contents(of: sut.file.url) == before, "\(what)")
+                }
+                work.append(sut.log.value.filter { step in
+                    step == "count the attempt" || step == "derive" || step.hasPrefix("try slot ")
+                        || step == "open a body"
+                })
+                waits.append(sut.clock.sleeps.map { start.duration(to: $0) })
+            }
+        }
+
+        let expected = ["count the attempt", "derive"] + VaultSlotFile.slotIndices.map { "try slot \($0)" }
+            + ["open a body"]
+        #expect(work.count == regions.count * 3)
+        #expect(work.allSatisfy { $0 == expected })
+        #expect(Set(waits).count == 1)
+        #expect(waits.first == [deadline])
+    }
+
+    /// Once a vault whose header was damaged only in fields with one right value opens, its next save writes the
+    /// header back as it should be (E3).
+    @Test(arguments: [SlotFileRegion.magic, .version, .slotCount, .slotSize, .kdfID, .zeroGap, .reserved])
+    func unlock_headerDamagedInAFieldWithOneRightValue_isWrittenBackByTheNextSave(region: SlotFileRegion) async throws {
+        let sut = try makeSUT(vaults: [.init(password: "real", slot: realSlot, items: [uniqueVaultItem()])])
+        let intact = try #require(try sut.fileSystem.contents(of: sut.file.url)).prefix(VaultSlotFile.Header.length)
+        try sut.damageFile(region: region)
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+
+        try await sut.session.insert(item: uniqueVaultItem().makeWritable())
+
+        let saved = try #require(try sut.fileSystem.contents(of: sut.file.url))
+        #expect(saved.prefix(VaultSlotFile.Header.length) == intact)
+        #expect(throws: Never.self) { try VaultSlotFile(bytes: saved) }
+        #expect(try await sut.savedItemCount(inSlot: realSlot, password: "real") == 2)
     }
 
     /// A header damaged in what the key is derived from still reads as a header, but the right password derives

@@ -516,6 +516,11 @@ changes it for slots the app can't open, and `i` is 2 bytes. It's `VaultSlotFile
   version, and can use the reserved bytes. Version 1 requires them, and the gap after the lanes, to be zero.
   Changes to the payload don't need one: the body records its payload version and compression (0 = none,
   1 = lzfse).
+- **A damaged header.** The app reads the vault file with each header field that has only one right value put back
+  first: the magic, a version of 0, the slot count, the slot size (from the file's length), the KDF id, the zero gap
+  and the reserved bytes. The key boxes authenticate the rest, so only the header the slots were sealed with opens
+  one, and every password does the same work as with an intact header. A version above this one is never put back.
+  The next save writes the header back as it should be (G111).
 - **Header limits.** Before deriving anything, a reader refuses Argon2id parameters outside 8 KiB–1 GiB of memory,
   1–128 passes and 1–8 lanes, and a slot size that isn't 1 MiB × 2^k up to 4 MiB or doesn't match the file's
   length. A changed header can't make unlocking run for hours or ask for gigabytes. Before VAULT-128 the limit was

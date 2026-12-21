@@ -40,7 +40,7 @@ AES-GCM box ([`on-device-encryption.md`](./on-device-encryption.md#on-disk-forma
 | --- | --- | --- | --- | --- | --- |
 | E1 | Missing, with the password on | Launch recovery's "Vault Unavailable" screen (`vaultMissing`) when nothing else is left either; otherwise the lock screen's error | Nothing is deleted, the keychain items included, unless the count of wrong attempts shows an erase was meant | Restore a device backup with Vault's data, or erase and start again, then restore a backup PDF | `VaultStorageRecoveryTests` `recover_encryptedWithNoVaultLeftAndNoSignOfAnErase_touchesNothing`; `VaultUnlockServiceTests` `unlock_withoutAVaultFile_throwsWithoutCountingAnAttempt` |
 | E2 | Emptied, cut short, or longer than its slots | The lock screen's error: `notASlotFile` or `malformed` | Refused before the attempt is counted or anything derived; the file is left as it was | Restore a backup | `VaultUnlockServiceTests` `unlock_fileThatIsntASlotFileAnyMore_throwsBeforeCountingAndLeavesTheFile` |
-| E3 | Header damaged in a field with one right value: magic, version, slot count, slot size, KDF id, the zero gap, the reserved bytes | The lock screen's error: `notASlotFile`, `unsupportedVersion` or `malformed` | As E2 | Restore a backup. See [decisions](#decisions) for trying the slots anyway | As E2 |
+| E3 | Header damaged in a field with one right value: magic, a version of 0, slot count, slot size, KDF id, the zero gap, the reserved bytes | Nothing: the field is put back as the file is read, so the vault opens with its password, and a wrong password is wrong, as with the header intact. A version above this one is refused as a newer app's file, as in E2 (`unsupportedVersion`) | The file is left as it was until the vault's next save, which writes the header back as it should be. Every password does the same work as with the header intact, so nothing shows the header was damaged (G111) | None needed | `VaultUnlockServiceTests` `unlock_headerDamagedInFieldsWithOneRightValue_doesTheSameWorkForEveryPassword`, `unlock_headerDamagedInAFieldWithOneRightValue_isWrittenBackByTheNextSave`; `VaultSlotFileTests` `initRepairingTheHeader_putsBackAFieldWithOneRightValue` |
 | E4 | Header damaged in what the key is derived from: Argon2 memory, passes, lanes, or the salt | "Wrong password", for every password | The file is left as it was. **Limit:** it can't be told from a wrong password, so each try counts towards erasing after failed passwords, when that's on | Restore a backup | `VaultUnlockServiceTests` `unlock_headerDamagedInWhatTheKeyIsDerivedFrom_isAWrongPasswordAndLeavesTheFile` |
 | E5 | A slot's nonce or key box damaged | "Wrong password" for that vault; every other vault opens | As E4 | Restore a backup | `VaultUnlockServiceTests` `unlock_slotDamagedBeforeItsBody_isAWrongPasswordForThatVaultOnly` |
 | E6 | A slot's body damaged anywhere | "This vault is damaged and couldn't be opened. Nothing was deleted." (`vaultUnreadable`) | The file is left as it was. The password was right, so the attempt isn't left counted: tries of the right password never erase the vault | Start again with the vault set aside, from the lock screen, then restore a backup | `VaultUnlockServiceTests` `unlock_bodyDamaged_throwsResetsTheCountAndLeavesTheFile`, `unlock_passwordOpeningADamagedVault_throwsAtTheDeadline` |
@@ -135,9 +135,10 @@ What the tests show Vault doesn't do yet:
 
 ## Decisions
 
-- **E3:** whether to try the slots of a file whose header is damaged only in a field with one right value, by
-  putting that value back. The boxes authenticate the header, so a slot that then opens proves the header was
-  right.
+- **E3:** decided: the slots of a file whose header is damaged only in fields with one right value are tried, with
+  those values put back, as long as every password does the same work. The boxes authenticate the header, so a
+  slot that then opens proves the header was right. A version above this one isn't put back: a newer app's file
+  would otherwise count every password as wrong, towards erasing.
 - **E4:** a checksum of the header in its reserved bytes, so a damaged header can be told from a wrong password and
   isn't counted towards erasing, comes later, with the next format change. Today's versions refuse a file whose
   reserved bytes aren't zero.

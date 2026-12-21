@@ -50,7 +50,7 @@ struct VaultStorageRecoveryDamageTests {
     /// With the password on, recovery never reads the encrypted file, so a damaged one opens no failure screen
     /// here: the lock screen finds it (R1). Nothing is deleted, and a leftover device key that can't be shown to open
     /// nothing is kept.
-    @Test(arguments: [FileDamage.emptied, .truncated(toLength: 100), .flipped(atOffset: 0)])
+    @Test(arguments: [FileDamage.emptied, .truncated(toLength: 100), .overwritten(atOffset: 8, with: Data([0, 2]))])
     func recover_passwordModeWithADamagedEncryptedFile_isPasswordAndDeletesNothing(damage: FileDamage) throws {
         let fileSystem = InMemorySlotFileSystem()
         let deviceKeys = InMemoryDeviceKeyStore(key: SymmetricKey(size: .bits256))
@@ -66,7 +66,8 @@ struct VaultStorageRecoveryDamageTests {
     }
 
     /// A turn off or on that was stopped part way is settled by trying the device key on the file. If the file
-    /// doesn't read as a slot file, recovery stops: nothing is deleted, and the journal stays (R2).
+    /// doesn't read as a slot file, even with its header put back, recovery stops: nothing is deleted, and the
+    /// journal stays (R2).
     @Test(arguments: [VaultStorageState.Transition.turningOff, .turningOn])
     func recover_turningThePasswordOffOrOnWithADamagedFile_throwsAndChangesNothing(
         transition: VaultStorageState.Transition,
@@ -76,7 +77,7 @@ struct VaultStorageRecoveryDamageTests {
         try makeEncryptedFile(in: fileSystem)
         try VaultStorageStateFile(directory: directory, fileSystem: fileSystem)
             .write(.init(mode: .password, transition: transition))
-        fileSystem.damage(encryptedFileURL, .flipped(atOffset: 0))
+        fileSystem.damage(encryptedFileURL, .truncated(toLength: 7))
         let before = snapshot(of: fileSystem)
 
         #expect(throws: VaultSlotFileError.notASlotFile) {

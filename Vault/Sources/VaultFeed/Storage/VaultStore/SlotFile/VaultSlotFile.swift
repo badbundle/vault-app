@@ -112,6 +112,13 @@ public struct VaultSlotFile: Equatable, Sendable {
         self.header = header
         self.bytes = bytes
     }
+
+    /// Reads a file from its bytes as `init(bytes:)` does, once each header field that has only one right value is
+    /// put back (`Header.repairingFieldsWithOneRightValue(in:fileSize:)`). The vault file is read this way, so a
+    /// header damaged only in those fields still opens, and the next save writes it back as it should be.
+    init(repairingTheHeaderOf bytes: Data) throws {
+        try self.init(bytes: Header.repairingFieldsWithOneRightValue(in: bytes, fileSize: bytes.count))
+    }
 }
 
 // MARK: - Opened slots

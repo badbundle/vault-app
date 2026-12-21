@@ -76,18 +76,24 @@ struct EncryptedVaultFile: Sendable {
     ///
     /// - Returns: The file, or `nil` if there isn't one.
     func readWithoutTheLock() throws -> VaultSlotFile? {
-        try fileSystem.contents(of: url).map { try VaultSlotFile(bytes: $0) }
+        try fileSystem.contents(of: url).map { try VaultSlotFile(repairingTheHeaderOf: $0) }
     }
 
     /// Reads only the file's header, and its size, without the lock: the header's salt and Argon2id parameters are
     /// fixed for the life of the file.
     ///
+    /// - Parameter repairing: Whether each field that has only one right value is put back first, as every read of
+    ///   the file does (`VaultSlotFile.Header.repairingFieldsWithOneRightValue(in:fileSize:)`). `false` to read the
+    ///   header only as it is.
     /// - Returns: The header and the file's size, or `nil` if there's no file.
-    func readHeader() throws -> (header: VaultSlotFile.Header, fileSize: Int)? {
+    func readHeader(repairing: Bool = true) throws -> (header: VaultSlotFile.Header, fileSize: Int)? {
         guard let (bytes, fileSize) = try fileSystem.prefix(of: url, length: VaultSlotFile.Header.length) else {
             return nil
         }
-        return try (VaultSlotFile.Header(parsing: bytes), fileSize)
+        let header = repairing
+            ? VaultSlotFile.Header.repairingFieldsWithOneRightValue(in: bytes, fileSize: fileSize)
+            : bytes
+        return try (VaultSlotFile.Header(parsing: header), fileSize)
     }
 
     /// Runs `body` holding the lock, so no other writer changes the file meanwhile.
@@ -157,9 +163,10 @@ extension EncryptedVaultFile {
     struct Locked {
         let file: EncryptedVaultFile
 
-        /// The file as it is now, or `nil` if there isn't one.
+        /// The file as it is now, with any header field that has only one right value put back, or `nil` if there
+        /// isn't one.
         func read() throws -> VaultSlotFile? {
-            try file.fileSystem.contents(of: file.url).map { try VaultSlotFile(bytes: $0) }
+            try file.fileSystem.contents(of: file.url).map { try VaultSlotFile(repairingTheHeaderOf: $0) }
         }
 
         /// Replaces the file with `newFile`, through a temp file that's flushed, read back and verified first.
