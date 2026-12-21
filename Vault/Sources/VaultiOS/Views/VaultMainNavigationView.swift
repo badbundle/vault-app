@@ -9,7 +9,9 @@ struct VaultMainNavigationView: View {
     @State var deviceAuthenticationService: DeviceAuthenticationService
     @State var vaultDataModel: VaultDataModel
     @State var injector: VaultInjector
-    @State private var ratingRequestPolicy = RatingRequestPolicy(isEnabled: Self.asksForRatings)
+    /// The launch's (`VaultRoot.ratingRequestPolicy`), never one of this view's own: `AppLockContainer` builds this
+    /// view again on every unlock, and a policy of its own would ask again after each (G107).
+    let ratingRequestPolicy: RatingRequestPolicy?
     @Binding var pendingOpenItemDetail: Identifier<VaultItem>?
     @Environment(\.presentToast) private var presentToast
 
@@ -19,15 +21,6 @@ struct VaultMainNavigationView: View {
     @State private var frame: CGRect?
     @State private var isShowingCopyPaste = false
     @State private var selectedView: SidebarItem?
-
-    /// Never while the App Store screenshots or the UI tests are running, which only a debug build can do.
-    private static var asksForRatings: Bool {
-        #if DEBUG
-        !ScreenshotMode.isEnabled && UITestVaultStorage.current == nil
-        #else
-        true
-        #endif
-    }
 
     enum SidebarItem: Hashable {
         case items
@@ -46,6 +39,7 @@ struct VaultMainNavigationView: View {
         injector: VaultInjector,
         pendingOpenItemDetail: Binding<Identifier<VaultItem>?> = .constant(nil),
         initialSelection: SidebarItem? = .items,
+        ratingRequestPolicy: RatingRequestPolicy? = nil,
     ) {
         _pasteboard = State(initialValue: pasteboard)
         _localSettings = State(initialValue: localSettings)
@@ -54,6 +48,7 @@ struct VaultMainNavigationView: View {
         _injector = State(initialValue: injector)
         _pendingOpenItemDetail = pendingOpenItemDetail
         _selectedView = State(initialValue: initialSelection)
+        self.ratingRequestPolicy = ratingRequestPolicy
     }
 
     var body: some View {

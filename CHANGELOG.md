@@ -27,6 +27,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 - Merging a backup from another device could take a counter-based code's counter back, as using a code doesn't change when the item was last edited, so the next code would be one already used. A merge now keeps the higher counter of the same code, whichever copy it keeps
 - Auto-backup missed some changes, so the newest backup could be older than the vault. Using a counter-based code, moving an item, changing an item's or a tag's colour, an item moving to the stronger key derivation, and the keys a restore adds never started one, and an edit made while a backup was being made counted as backed up when it wasn't in it. Auto-backup now compares everything a backup holds, and what the backup it made holds, so each of these makes a new backup
 - Cancelling a backup's password while it was checked, or going back on the Mac, and then trying again could leave several of its slow key derivations running at once, each needing 512 MiB, which could make iOS close the app. A derivation can't stop once it's started, so the next try now waits for the one before it to end
+- On the iPhone and iPad, the prompt to rate Vault could come back after every unlock, rather than at most once each time the app is opened, as unlocking made the vault's screens again and with them a fresh record of not having asked. The record is now kept for the whole time the app is open
 
 ## [2.2] - 2026-10-21
 

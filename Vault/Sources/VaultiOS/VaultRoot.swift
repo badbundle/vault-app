@@ -444,6 +444,20 @@ public enum VaultRoot {
 
     // MARK: - Misc
 
+    /// When Vault may ask for a rating: one policy for the whole launch. `AppLockContainer` builds the vault's views
+    /// again on every unlock, so a policy of theirs would ask again after each (G107).
+    @MainActor
+    static let ratingRequestPolicy = RatingRequestPolicy(isEnabled: asksForRatings)
+
+    /// Never while the App Store screenshots or the UI tests are running, which only a debug build can do.
+    private static var asksForRatings: Bool {
+        #if DEBUG
+        !ScreenshotMode.isEnabled && UITestVaultStorage.current == nil
+        #else
+        true
+        #endif
+    }
+
     @MainActor
     public static let vaultKeyDeriverFactory: some VaultKeyDeriverFactory = VaultKeyDeriverFactoryImpl()
 
