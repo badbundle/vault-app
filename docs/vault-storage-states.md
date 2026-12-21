@@ -1,0 +1,139 @@
+# Vault storage states
+
+Every state the disk and the vault's files can be in, what Vault does in each, and the tests that pin it (VAULT-168).
+A test names its row by ID in its documentation, so a search for the ID finds it.
+
+For each state, the tests check three things:
+
+- **What Vault shows**: the screen, error or result the user gets.
+- **That it never makes things worse**: nothing it couldn't read is overwritten or deleted.
+- **The way back to a working vault**: what gets the user there, and how quickly.
+
+The storage itself is described in [`on-device-encryption.md`](./on-device-encryption.md), and the promises it keeps in
+[`security-model.md`](./security-model.md).
+
+## Making each state in a test
+
+The tests make every state deterministically, without a real disk failing:
+
+- `InMemorySlotFileSystem.damage(_:_:)` damages a file's bytes in place with a `FileDamage`: emptied, cut short at a
+  chosen length, a bit flipped at a chosen offset, bytes written over a range, or bytes added at the end.
+  `FileDamage.apply(toFileAt:)` does the same to a real file, such as the SQLite store.
+- The plain store's tests copy a real store, made once per run and kept open, into a directory of their own with
+  SQLite's `VACUUM INTO`, so no test damages, replaces or removes a file SQLite has open. Their directories are
+  removed by the next run, once the process that had them open has ended.
+- `SlotFileRegion` gives the offset of every part of the encrypted file: each header field, and each slot's nonce, key
+  box, body and last byte. `SlotFileRegion.flipped(in:)` is the smallest change to that part.
+- `FaultInjectingSlotFileSystem` makes any step fail (`fail(atSteps:)`), crash (`crash(atStep:)`), keep failing
+  (`failEvery(stepNamed:fromStep:)`), or run out of space (`diskFull(fromStep:)`, `ENOSPC` on every create, flush and
+  rename from then on) or go read-only (`readOnly(fromStep:)`, `EROFS`). `inject(_:errorCode:)` picks the `POSIXError`
+  a failing step throws, such as `EIO`.
+- `InMemorySlotFileSystem.isDeviceLocked` makes files with complete protection unreadable, as on a locked iPhone.
+- `InMemoryDeviceKeyStore.failToRead()`, `failToMake()` and `failToRemove()` make the keychain fail.
+
+## The encrypted vault file
+
+`vault-slots.v1`: a 128-byte header, then 16 slots. Each slot is a nonce, a key box and a body, the body one
+AES-GCM box ([`on-device-encryption.md`](./on-device-encryption.md#on-disk-format)).
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| E1 | Missing, with the password on | Launch recovery's "Vault Unavailable" screen (`vaultMissing`) when nothing else is left either; otherwise the lock screen's error | Nothing is deleted, the keychain items included, unless the count of wrong attempts shows an erase was meant | Restore a device backup with Vault's data, or erase and start again, then restore a backup PDF | `VaultStorageRecoveryTests` `recover_encryptedWithNoVaultLeftAndNoSignOfAnErase_touchesNothing`; `VaultUnlockServiceTests` `unlock_withoutAVaultFile_throwsWithoutCountingAnAttempt` |
+| E2 | Emptied, cut short, or longer than its slots | The lock screen's error: `notASlotFile` or `malformed` | Refused before the attempt is counted or anything derived; the file is left as it was | Restore a backup | `VaultUnlockServiceTests` `unlock_fileThatIsntASlotFileAnyMore_throwsBeforeCountingAndLeavesTheFile` |
+| E3 | Header damaged in a field with one right value: magic, version, slot count, slot size, KDF id, the zero gap, the reserved bytes | The lock screen's error: `notASlotFile`, `unsupportedVersion` or `malformed` | As E2 | Restore a backup. See [decisions](#decisions) for trying the slots anyway | As E2 |
+| E4 | Header damaged in what the key is derived from: Argon2 memory, passes, lanes, or the salt | "Wrong password", for every password | The file is left as it was. **Limit:** it can't be told from a wrong password, so each try counts towards erasing after failed passwords, when that's on | Restore a backup | `VaultUnlockServiceTests` `unlock_headerDamagedInWhatTheKeyIsDerivedFrom_isAWrongPasswordAndLeavesTheFile` |
+| E5 | A slot's nonce or key box damaged | "Wrong password" for that vault; every other vault opens | As E4 | Restore a backup | `VaultUnlockServiceTests` `unlock_slotDamagedBeforeItsBody_isAWrongPasswordForThatVaultOnly` |
+| E6 | A slot's body damaged anywhere | The lock screen's error: `bodyDidNotOpen` | The file is left as it was. The password was right, so the attempt isn't left counted: tries of the right password never erase the vault | Restore a backup | `VaultUnlockServiceTests` `unlock_bodyDamaged_throwsResetsTheCountAndLeavesTheFile`, `unlock_passwordOpeningADamagedVault_throwsAtTheDeadline` |
+| E7 | Another vault's slot damaged | Nothing: this vault opens | Nothing changes | None needed | `VaultUnlockServiceTests` `unlock_anotherSlotDamaged_opensThisVault` |
+| E8 | A payload saved by a newer version of Vault | The lock screen's error: `unsupportedPayloadVersion` | Never opened, so this version can't drop what the newer one added by saving over it; the count is reset | Update Vault | `VaultUnlockServiceTests` `unlock_vaultFromANewerVersion_throwsResetsTheCountAndLeavesTheFile` |
+| E9 | A body that opens, with a payload that doesn't decode: not JSON, empty, cut short, missing `items`, or one item or tag damaged | The lock screen's error, and none of the vault opens | The file is left as it was; the count is reset | Restore a backup. **Gap:** a vault that mostly decodes could open what decodes | `VaultUnlockServiceTests` `unlock_payloadThatDoesntDecode_throwsResetsTheCountAndLeavesTheFile` |
+| E10 | A body compressed in a way this version doesn't know | `unsupportedCompression` | Never opened | Update Vault | `VaultSlotFileTests` `openPayload_refusesACompressionItDoesNotKnow` |
+
+## The storage state
+
+`vault-storage-state.json`: the mode, and the journal of a change underway.
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| J1 | Damaged: empty, not JSON, or cut short | "Vault Unavailable" (`storeUnreadable`); the extensions treat the vault as locked | Recovery stops before deleting anything, temp files included | Restore a device backup | `VaultStorageRecoveryDamageTests` `recover_stateFileThatDoesntRead_throwsAndTouchesNothing`, `extensions_stateFileThatDoesntRead_isNotPlain` |
+| J2 | Written by a newer version, with a mode or transition this one doesn't know | As J1 | As J1 | Update Vault | As J1 |
+| J3 | Missing, beside an encrypted file | "Vault Unavailable", unless the plain store holds items and the encrypted file is a stray | The encrypted file is only deleted if the plain store holds items | Restore a device backup | `VaultStorageRecoveryTests` `recover_plainWithAnEncryptedFileButNoPlainStore_deletesNothing`, `recover_noStateFileWithAnEncryptedFileAndNoItemsInThePlainStore_deletesNothing` |
+
+## Launch recovery with damaged files
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| R1 | Password on, encrypted file damaged | The lock screen, which then shows E2 to E9 | Recovery never reads the file, and keeps a leftover device key it can't show opens nothing | As E2 to E9 | `VaultStorageRecoveryDamageTests` `recover_passwordModeWithADamagedEncryptedFile_isPasswordAndDeletesNothing` |
+| R2 | A turn off or on stopped part way, encrypted file damaged | "Vault Unavailable" | Nothing changes: the journal stays, and the device key | Restore a backup | `VaultStorageRecoveryDamageTests` `recover_turningThePasswordOffOrOnWithADamagedFile_throwsAndChangesNothing` |
+| R3 | A committed conversion deleting the plain store, with the encrypted file's header damaged | "Vault Unavailable" (`plainStoreWithoutEncryptedFile`) | The plain store stays: it may be the only copy that reads. While the device is locked only the size can be checked, and a file the right size finishes the deletion | Restore a device backup | `VaultStorageRecoveryDamageTests` `recover_deletingThePlainStoreWithADamagedEncryptedFile_deletesNothing`; `VaultStorageRecoveryTests` `recover_whileDeletingThePlainStore_onALockedDevice_finishes` |
+
+## The plain store
+
+`vault-primary.sqlite`, with its `-wal` and `-shm`, while the App Lock Password is off on iOS. The Mac's is only in
+memory. When the app can't open it, it moves its files into a `vault-primary.failed-open-<date>` folder beside it
+and opens an empty store. The extensions never move anything.
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| P1 | Not a database, or its header damaged | An empty vault. The Backups page lists the copy set aside. An extension shows nothing | Its files are set aside byte for byte, never deleted; an extension touches nothing | Restore a backup PDF or a device backup. **Gap:** nothing says so at launch | `PersistedLocalVaultStoreDamageTests` `open_storeDamagedInItsHeader_setsItAsideExactlyAndOpensEmpty`, `openOnly_storeThatDoesntOpen_throwsAndTouchesNothing`; `PersistedLocalVaultStoreFactoryTests` `makeVaultStore_archivesUnreadableExistingStoreThenCreatesFreshStore` |
+| P2 | Cut short | As P1 | As P1 | As P1 | As P1 |
+| P3 | A page Core Data reads as it opens damaged | As P1 | As P1 | As P1 | `PersistedLocalVaultStoreDamageTests` `open_storeDamagedInADataPage_setsItAsideExactlyAndOpensEmpty` |
+| P4 | Emptied to no bytes | An empty vault | Nothing was in it to lose | Restore a backup | `PersistedLocalVaultStoreDamageTests` `open_emptiedStore_startsANewStoreInIt` |
+| P5 | The write-ahead log lost | The vault as last checkpointed | **Limit:** what was only in the log is gone, and SQLite can't tell | Restore a backup | `PersistedLocalVaultStoreDamageTests` `open_storeWhoseWriteAheadLogIsLost_opensWithWhatWasCheckpointed` |
+| P6 | Stale shared memory | The vault | SQLite rebuilds it | None needed | `PersistedLocalVaultStoreDamageTests` `open_storeWithStaleSharedMemory_opensWithEverything` |
+| P7 | The log and shared memory without their database | An empty vault | The log can't be read without its database | Restore a backup | `PersistedLocalVaultStoreDamageTests` `open_sidecarsWithoutTheirDatabase_startsANewStore` |
+| P8 | Written by a newer version, with a model this one doesn't know | As P1 | As P1: this version never writes over it | Update Vault, then restore the copy set aside | `PersistedLocalVaultStoreDamageTests` `open_storeFromANewerVersion_setsItAsideExactlyAndOpensEmpty` |
+| P9 | Read-only | The vault | Nothing is set aside or deleted | None needed to read it | `PersistedLocalVaultStoreDamageTests` `open_readOnlyStore_opensWithEverythingAndSetsNothingAside` |
+| P10 | Locked by another process | Not tested: Core Data waits out SQLite's busy timeout | — | — | none |
+| P11 | Left part way through a migration | Core Data migrates each stage in a transaction, so a stopped migration leaves the last version | Each version's store migrates to the latest | None needed | `PersistedSchemaMigrationExecutionTests`. A crash in a migration isn't emulated |
+
+## Writes that fail
+
+Each step of every write: `FaultInjectingSlotFileSystem` names them, and the tests try a fault at every one.
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| W1 | A save, on a full disk from any step up to the rename | The save's error, `ENOSPC` | The file and the open vault are as they were, with no temp file | Free some space: the next change saves | `EncryptedVaultStoreTests` `save_diskFullOrReadOnlyFromAnyStep_throwsWhyAndLeavesTheFileAndTheStoreAsTheyWere` |
+| W2 | A save, on a volume gone read-only | `EROFS` | As W1; a temp file made before can't be removed until the next save | As W1 | As W1 |
+| W3 | A save failing, or crashing, at any step | The save's error | The old vault or the new one, never a mix; stray temp files are removed | The next launch | `EncryptedVaultStoreTests` `save_failingAtAnyStepUpToTheRename_leavesTheFileAndTheStoreAsTheyWere`, `save_crashingAtAnyStep_leavesTheOldOrNewVaultForTheNextLaunch`, `save_failingToFlushTheDirectory_stillSaves` |
+| W4 | Changing, turning off or turning on the password: a full disk, `EIO`, a failure or a crash from any step | The change's error | The next launch finds the vault intact, wrapped with the old key or the new one, never neither | The next launch | `VaultPasswordChangeServiceTests` `operation_diskFullFromAnyStep_recoversAtLaunch`, `operation_failingWithAnIOErrorAtAnyStep_recoversAtLaunch`, `operation_failingAtAnyStep_recoversAtLaunch`, `operation_stoppedAtAnyStep_recoversAtLaunch` |
+| W5 | Setting the password, converting the plain store: a full disk, a failure or a crash from any step | The error | The plain vault if it hadn't committed, the encrypted one if it had: never both, never neither | The next launch | `VaultEncryptionConverterTests` `encrypt_diskFullFromAnyStep_leavesThePlainVaultOrTheEncryptedOneForTheNextLaunch`, `encrypt_failingAtAnyStep_leavesThePlainVaultOrTheEncryptedOne`, `encrypt_crashingAtAnyStep_leavesThePlainVaultOrTheEncryptedOneForTheNextLaunch` |
+| W6 | Importing a backup over the vault on a full disk | `ENOSPC` | The vault is as it was | Free some space and import again | `EncryptedVaultStoreTests` `importAndOverrideVault_diskFull_leavesTheVaultAsItWas` |
+| W7 | Erasing: a failure or a crash at any step | The erase's error | No vault is left half erased: the next launch finishes | Erase again, or relaunch | `VaultEraserTests` `erase_failingAtAnyStep_leavesNoVaultAndErasingAgainFinishes`, `erase_crashingAtAnyStep_isFinishedByTheNextLaunch` |
+| W8 | The directory can't be listed at launch | "Vault Unavailable" | Recovery stops before deleting anything | Relaunch | `VaultStorageRecoveryDamageTests` `recover_directoryUnreadable_throwsAndDeletesNothing` |
+| W9 | The plain store's SQLite save on a full disk | Not tested: a real SQLite file can't be given a full disk in a test | SQLite rolls the transaction back | — | none |
+
+## Data protection and keys
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| K1 | The encrypted file unreadable while the device is locked | The lock screen's error | Nothing counted or derived | Unlock the device and try again | `VaultUnlockServiceTests` `unlock_fileUnreadableWhileTheDeviceIsLocked_throwsWithoutCountingThenOpensOnceItsUnlocked` |
+| K2 | The password off, and the device key missing | "Vault Unavailable" (`deviceKeyMissing`) | Nothing is deleted | Restore an encrypted or iCloud device backup | `VaultStorageRecoveryDamageTests` `recover_deviceKeyModeWithoutTheKey_reportsItMissingAndDeletesNothing` |
+| K3 | The password off, and the keychain failing at launch | "Vault Unavailable" (`storeUnreadable`) | Nothing is deleted; the key isn't taken to be missing | Relaunch | `VaultStorageRecoveryDamageTests` `recover_deviceKeyModeWithTheKeychainFailing_throwsAndDeletesNothing` |
+| K4 | A turn off or on stopped part way, and the keychain failing | "Vault Unavailable" | The journal stays for the next launch | Relaunch | `VaultStorageRecoveryDamageTests` `recover_turningThePasswordOffWithTheKeychainFailing_throwsAndChangesNothing` |
+
+## Leftovers from a crash
+
+| ID | State | What Vault shows | Never makes it worse | Way back | Pinned by |
+| --- | --- | --- | --- | --- | --- |
+| C1 | Temp copies of the encrypted file | Nothing | Removed by the next open or save, under the lock | None needed | `EncryptedVaultStoreTests` `open_removesTemporaryFilesACrashLeftBehind`; `EncryptedVaultFileTests` `open_removesOnlyTemporaryFiles`, `write_thatCantRemoveAStrayTempFile_writesNothing` |
+| C2 | The plain store's log or shared memory without its database, beside an encrypted file, with no journal | "Vault Unavailable" (`encryptedFileWithoutPlainStore`) | Nothing is deleted: the encrypted file might be the vault | Restore a device backup | `VaultStorageRecoveryDamageTests` `recover_plainWithOnlyTheStoresSidecarsAndAnEncryptedFile_deletesNothing` |
+| C3 | Temp copies of the storage state | Nothing | Removed at launch | None needed | `VaultStorageRecoveryTests` `recover_encrypted_touchesNothingButStrayStateTempFiles` |
+| C4 | A copy of the plain store set aside | The Backups page lists it | Never deleted but by the user, or by setting the password once they agree | Delete it from the Backups page | `PersistedLocalVaultStoreFactoryTests`; `VaultEncryptionConverterTests` `encrypt_withArchives_refusesUntilTheUserAgreesToDeleteThem` |
+
+## Gaps
+
+What the tests show Vault doesn't do yet:
+
+- **E9:** a vault that mostly decodes doesn't open at all.
+- **E6, E8, E9:** the lock screen shows its generic error, not that the vault is damaged or what to do next.
+- **P1 to P3, P8:** the app opens an empty vault after setting the store aside, and says so only on the Backups page.
+- **P10, W9:** a plain store locked by another process, and a full disk under SQLite, aren't tested.
+
+## Decisions
+
+- **E3:** whether to try the slots of a file whose header is damaged only in a field with one right value, by
+  putting that value back. The boxes authenticate the header, so a slot that then opens proves the header was
+  right.
+- **E4:** whether to store a checksum of the header in its reserved bytes, so a damaged header can be told from a
+  wrong password and isn't counted towards erasing. Today's versions refuse a file whose reserved bytes aren't zero.

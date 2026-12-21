@@ -428,6 +428,27 @@ extension VaultEncryptionConverterTests {
         }
     }
 
+    /// The disk fills up at any step: that step and every later one that needs space fail with `ENOSPC`, undoing
+    /// included. The next launch finds the plain vault if the conversion hadn't committed, or the encrypted one if it
+    /// had, and nothing left over (W5 in `docs/vault-storage-states.md`).
+    @Test
+    func encrypt_diskFullFromAnyStep_leavesThePlainVaultOrTheEncryptedOneForTheNextLaunch() async throws {
+        let steps = try await Self.stepsOfAConversion()
+        for step in 1 ... steps.names.count {
+            try await withTemporaryDirectory { directory in
+                let harness = try PlainVaultConversionHarness(directory: directory)
+                let before = try await Self.seed(harness.store)
+                harness.fileSystem.inject(.diskFull(fromStep: step))
+
+                _ = try? await harness.encrypt()
+
+                let context = Comment(rawValue: "disk full from step \(step), \(steps.names[step - 1])")
+                let expectedMode: VaultStorageState.Mode = step <= steps.commitRename ? .plain : .password
+                try await Self.expectRelaunch(harness, as: expectedMode, with: before, context)
+            }
+        }
+    }
+
     /// A step fails before the commit, and then undoing it fails too, at any of the next few steps. The plain store
     /// is still the vault: at once, or once the next launch has finished the undoing.
     @Test

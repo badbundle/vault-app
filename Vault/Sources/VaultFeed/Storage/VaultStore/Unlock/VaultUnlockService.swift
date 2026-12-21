@@ -255,13 +255,9 @@ extension VaultUnlockService {
             opensBody: true,
             stoppingBeforeEraseThreshold: stoppingBeforeEraseThreshold,
             lockEpoch: lockEpoch,
-            isRight: { attempt in
-                if case .success(.some) = attempt.outcome {
-                    true
-                } else {
-                    false
-                }
-            },
+            // A password that opens a slot is right, even if the vault in it doesn't open: left counted, ten tries of
+            // the right password on a damaged vault would erase it.
+            isRight: { !$0.openedSlots.isEmpty },
         ) {
         case let .mustWait(remaining): return .mustWait(remaining)
         case .stoppedBeforeEraseThreshold: throw VaultUnlockError.stoppedBeforeEraseThreshold
@@ -292,6 +288,12 @@ extension VaultUnlockService {
             }
             return .unlocked
         case let .failure(error):
+            if !attempt.openedSlots.isEmpty {
+                // The password opened a slot whose vault doesn't open: damaged, or from a newer version. It was the
+                // right password, so it isn't left counted towards an erase. Why the vault didn't open matters more
+                // than a count that couldn't be reset.
+                try? await attemptCounter.reset()
+            }
             throw error
         }
     }

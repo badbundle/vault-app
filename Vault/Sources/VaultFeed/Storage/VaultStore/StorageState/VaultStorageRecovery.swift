@@ -275,6 +275,16 @@ public struct VaultStorageRecovery: Sendable {
         try? deviceKeyStore.removeDeviceKey()
     }
 
+    /// Whether the encrypted file's header reads as a slot file's, or the file can't be read until the device is
+    /// unlocked, so only its size can be checked.
+    private func headerReadsOrCantBeRead(_ file: EncryptedVaultFile) -> Bool {
+        do {
+            return try file.readHeader() != nil
+        } catch {
+            return Self.isUnreadableWhileLocked(error)
+        }
+    }
+
     /// Whether reading failed because the file's protection keeps it unreadable while the device is locked: iOS
     /// refuses to open it (`EPERM`), which Foundation reports as having no permission to read it.
     static func isUnreadableWhileLocked(_ error: any Error) -> Bool {
@@ -358,14 +368,19 @@ public struct VaultStorageRecovery: Sendable {
     }
 
     /// Deletes the plain store's files, its pending rehash files, and the named archives, each skipped if it's
-    /// already gone: but only if the encrypted file is there, and the size of one.
+    /// already gone: but only if the encrypted file is there, the size of one, and, if it can be read, with a header
+    /// that reads.
     ///
-    /// It checks the size rather than reading the file, because the file can only be read while the device is
+    /// It goes by the size when the file can't be read, because the file can only be read while the device is
     /// unlocked, and the app can launch in the background while it's locked. The conversion verified the file before
-    /// it committed, and nothing but a rekey or a save replaces it after that, both verified too.
+    /// it committed, and nothing but a rekey or a save replaces it after that, both verified too. When it can be read,
+    /// a header damaged since then shows the plain store may be the only copy that reads, so it stays.
     func deletePlainStore(archives: [String]) throws {
         let encryptedFile = EncryptedVaultFile(directory: directory, fileSystem: fileSystem)
         guard let size = try fileSystem.fileSize(of: encryptedFile.url), VaultSlotFile.isPossibleFileSize(size) else {
+            throw Failure.plainStoreWithoutEncryptedFile
+        }
+        guard headerReadsOrCantBeRead(encryptedFile) else {
             throw Failure.plainStoreWithoutEncryptedFile
         }
         let urls = PersistedLocalVaultStoreFactory.storeFileURLs(storageDirectory: directory)

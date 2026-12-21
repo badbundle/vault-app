@@ -11,6 +11,7 @@ final class InMemoryDeviceKeyStore: VaultDeviceKeyStoring {
         var key: SymmetricKey?
         var failsToMake = false
         var failsToRemove = false
+        var failsToRead = false
     }
 
     private let state: SharedMutex<State>
@@ -37,8 +38,16 @@ final class InMemoryDeviceKeyStore: VaultDeviceKeyStoring {
         state.modify { $0.failsToRemove = true }
     }
 
+    /// Makes reading the key throw, as the keychain does when it's unavailable.
+    func failToRead() {
+        state.modify { $0.failsToRead = true }
+    }
+
     func deviceKey() throws -> SymmetricKey? {
-        state.get { $0.key }
+        try state.get { state in
+            guard !state.failsToRead else { throw Failure() }
+            return state.key
+        }
     }
 
     func makeNewDeviceKey() throws -> SymmetricKey {
