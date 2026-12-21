@@ -476,6 +476,9 @@ extension PersistedLocalVaultStore: VaultStoreImporter {
     ///
     /// The merge is staged in a context of its own, as the override is, and saved in one go. If an item doesn't
     /// encode, or the save fails, the staged context is thrown away and the vault is left as it was.
+    ///
+    /// Then it scrubs the store's files, as the override does: an item the merge replaced may have had a killphrase
+    /// or search passphrase it no longer has, or been a note that's now encrypted.
     public func importAndMergeVault(payload: VaultApplicationPayload) async throws {
         let exported = try await exportVault(userDescription: "")
         let merge = VaultItemMerge(payload: payload.items, stored: exported.items)
@@ -513,6 +516,7 @@ extension PersistedLocalVaultStore: VaultStoreImporter {
         }
 
         try context.save()
+        scrubDeletedContent()
     }
 
     /// Replaces the vault with the payload's items and tags, all or nothing.
@@ -709,7 +713,7 @@ extension PersistedLocalVaultStore {
     /// and the history of saves SwiftData keeps.
     ///
     /// The store calls this itself straight after anything is deleted: an item, the whole vault, the vault
-    /// replaced by an import, or an item's killphrase or search passphrase.
+    /// replaced by an import, items a merge replaced, or an item's killphrase or search passphrase.
     ///
     /// Best effort and silent: if the store is busy, what's left is cleared by the next scrub.
     @discardableResult

@@ -97,6 +97,58 @@ struct PersistedLocalVaultStoreResidueTests {
         #expect(storedIDs == ids.reducedToSet(\.rawValue))
     }
 
+    /// A merge that gives an item a new killphrase, from a backup where it was changed later, leaves no trace of the
+    /// old one, as changing it in the editor doesn't.
+    @Test(arguments: SQLiteStoreSetup.allCases)
+    func importAndMerge_replacingAKillphrase_leavesNoTraceOfTheOldDigest(setup: SQLiteStoreSetup) async throws {
+        let (store, storeURL) = try await setup.makeStore()
+        defer { SQLiteStoreSetup.removeStore(at: storeURL) }
+        let oldDigest = killDigester.makeDigest(phrase: "old phrase")
+        let id = try await store.insert(
+            item: note(title: "title", contents: "contents", killphrase: oldDigest).makeWritable(),
+        )
+        try expectTraces(of: [oldDigest.digest], in: storeURL, found: true, "before merging, the digest is on disk")
+        let newDigest = killDigester.makeDigest(phrase: "new phrase")
+
+        try await store.importAndMergeVault(payload: .init(
+            userDescription: "",
+            items: [VaultItem(
+                metadata: anyVaultItemMetadata(id: id, updatedDate: .distantFuture, killphrase: newDigest),
+                item: .secureNote(anySecureNote(title: "title", contents: "contents")),
+            )],
+            tags: [],
+        ))
+
+        try expectTraces(of: [oldDigest.digest, oldDigest.salt], in: storeURL, found: false)
+        try expectTraces(of: [newDigest.digest], in: storeURL, found: true, "the merge should be stored")
+    }
+
+    /// A merge that replaces notes with encrypted items, from a backup where they were encrypted later, leaves no
+    /// trace of the notes' text.
+    @Test(arguments: SQLiteStoreSetup.allCases)
+    func importAndMerge_encryptingNotes_leavesNoTraceOfTheirText(setup: SQLiteStoreSetup) async throws {
+        let (store, storeURL) = try await setup.makeStore()
+        defer { SQLiteStoreSetup.removeStore(at: storeURL) }
+        let ids = try await insertDoomedNotes(into: store)
+        try expectTraces(of: doomedText, in: storeURL, found: true, "before merging, the notes should be on disk")
+
+        try await store.importAndMergeVault(payload: .init(
+            userDescription: "",
+            items: ids.map { id in
+                VaultItem(
+                    metadata: anyVaultItemMetadata(id: id, updatedDate: .distantFuture),
+                    item: .encryptedItem(anyEncryptedItem(title: "ENCRYPTED-TITLE")),
+                )
+            },
+            tags: [],
+        ))
+
+        try expectTraces(of: doomedText, in: storeURL, found: false)
+        try expectTraces(of: [Data("ENCRYPTED-TITLE".utf8)], in: storeURL, found: true, "the merge should be stored")
+        let storedIDs = try await store.storedItemIDs()
+        #expect(storedIDs == ids.reducedToSet(\.rawValue))
+    }
+
     @Test(arguments: SQLiteStoreSetup.allCases)
     func changingKillphrase_leavesNoTraceOfOldDigest(setup: SQLiteStoreSetup) async throws {
         let (store, storeURL) = try await setup.makeStore()
