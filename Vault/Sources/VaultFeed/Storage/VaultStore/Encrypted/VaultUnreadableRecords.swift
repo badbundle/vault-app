@@ -22,7 +22,7 @@ public struct VaultUnreadableRecords: Equatable, Sendable {
             .filter { $0.0 > 0 }
             .map { count, one, many in "\(count) \(count == 1 ? one : many)" }
         let what = counts.isEmpty ? "Nothing" : counts.joined(separator: " and ")
-        return "\(what) in this vault couldn't be read. The vault as it was is set aside on this device, still encrypted. Restore what's missing from your latest backup."
+        return "\(what) in this vault couldn't be read. A copy of the vault as it was is kept on this device, still encrypted, and nothing is changed or deleted until you allow it. Restore what's missing from your latest backup."
     }
 
     /// None: every record was read.

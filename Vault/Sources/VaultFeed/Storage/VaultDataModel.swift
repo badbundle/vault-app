@@ -95,6 +95,9 @@ public final class VaultDataModel {
     /// The records the open vault opened without, because they couldn't be read, or `nil` if it opened in full. The
     /// feed says so, and that the vault as it was is set aside. `reloadItems()` updates it.
     public private(set) var unreadableRecords: VaultUnreadableRecords?
+    /// Whether the user has allowed changes that remove the copy of a vault that opened without some records
+    /// (`allowRemovingTheCopySetAside()`). Until then, nothing in it is changed or deleted, so the copy stays.
+    public private(set) var allowsRemovingTheCopySetAside = false
     /// `.loaded` once the items have been read since the vault was last purged.
     public private(set) var itemsState: State = .base
     public private(set) var itemsRetrievalError: PresentationError?
@@ -424,6 +427,7 @@ extension VaultDataModel {
         items = []
         itemErrors = []
         unreadableRecords = nil
+        allowsRemovingTheCopySetAside = false
         hasVisibleItems = false
         itemsState = .base
         itemsRetrievalError = nil
@@ -697,6 +701,7 @@ extension VaultDataModel {
     }
 
     public func update(itemID id: Identifier<VaultItem>, data: VaultItem.Write) async throws {
+        try checkKeepingTheCopySetAside()
         try await vaultStore.update(id: id, item: data)
         await invalidateCaches(itemID: id)
         await reloadItems()
@@ -709,6 +714,7 @@ extension VaultDataModel {
     }
 
     public func delete(itemID: Identifier<VaultItem>) async throws {
+        try checkKeepingTheCopySetAside()
         try await vaultStore.delete(id: itemID)
         await invalidateCaches(itemID: itemID)
         await reloadItems()
@@ -733,6 +739,7 @@ extension VaultDataModel {
     }
 
     public func update(tagID id: Identifier<VaultItemTag>, data: VaultItemTag.Write) async throws {
+        try checkKeepingTheCopySetAside()
         try await vaultTagStore.updateTag(id: id, item: data)
         await reloadTags()
         await updateCurrentPayloadHash()
@@ -740,6 +747,7 @@ extension VaultDataModel {
     }
 
     public func delete(tagID: Identifier<VaultItemTag>) async throws {
+        try checkKeepingTheCopySetAside()
         try await vaultTagStore.deleteTag(id: tagID)
         await reloadTags()
         itemsFilteringByTags.remove(tagID)
@@ -782,6 +790,7 @@ extension VaultDataModel: VaultStoreEncryptedItemReplacer {
         _ old: EncryptedItem,
         with new: EncryptedItem,
     ) async throws -> Bool {
+        try checkKeepingTheCopySetAside()
         guard try await vaultStore.replaceEncryptedItem(id: id, old, with: new) else { return false }
         await invalidateCaches(itemID: id)
         await reloadItems()
@@ -795,6 +804,7 @@ extension VaultDataModel: VaultStoreEncryptedItemReplacer {
 
 extension VaultDataModel {
     public func importMerge(payload: VaultApplicationPayload) async throws {
+        try checkKeepingTheCopySetAside()
         try await addKeysFromBackup(of: payload)
         try await vaultImporter.importAndMergeVault(payload: payload)
         await reloadItems()
@@ -805,6 +815,7 @@ extension VaultDataModel {
     }
 
     public func importOverride(payload: VaultApplicationPayload) async throws {
+        try checkKeepingTheCopySetAside()
         try await addKeysFromBackup(of: payload)
         try await vaultImporter.importAndOverrideVault(payload: payload)
         await reloadItems()
@@ -866,6 +877,7 @@ extension VaultDataModel {
     /// passphrase keyrings that only those vaults could need go too (`PhraseKeyringsCleanup`). The open vault keeps
     /// its own.
     public func deleteVault() async throws {
+        try checkKeepingTheCopySetAside()
         try await vaultDeleter.deleteVault()
         // Reload and notify before the rest, so nothing keeps showing items that are already gone if that fails.
         await reloadItems()
@@ -935,5 +947,32 @@ extension VaultDataModel {
     public func syncAllToOTPAutofillStore() async throws {
         let result = try await vaultStore.retrieve(query: .init())
         try await vaultOtpAutofillStore.syncAll(items: result.items)
+    }
+}
+
+// MARK: - A vault that opened without some records
+
+extension VaultDataModel {
+    /// Allows the changes that remove the copy of the vault kept aside, once the user has confirmed it: deleting or
+    /// changing anything, which the copy could still hold (MANIFESTO C6).
+    public func allowRemovingTheCopySetAside() {
+        allowsRemovingTheCopySetAside = true
+    }
+
+    /// Throws while the open vault is one that opened without some records, and the user hasn't allowed the change
+    /// that would remove the copy of it kept aside. Adding items is always allowed: the copy can't hold them.
+    func checkKeepingTheCopySetAside() throws {
+        guard unreadableRecords != nil, !allowsRemovingTheCopySetAside else { return }
+        throw VaultCopySetAsideError.changesNotAllowedYet
+    }
+}
+
+/// Why a change wasn't made to a vault that opened without some of its records.
+public enum VaultCopySetAsideError: LocalizedError, Equatable {
+    /// The change would remove the copy of the vault kept aside, and the user hasn't allowed that.
+    case changesNotAllowedYet
+
+    public var errorDescription: String? {
+        "Some of this vault couldn't be read, so Vault keeps a copy of it as it was. Choose Allow Changes at the top of your vault first: changing or deleting anything removes that copy."
     }
 }

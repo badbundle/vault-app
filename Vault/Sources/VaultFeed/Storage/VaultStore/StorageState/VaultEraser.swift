@@ -102,7 +102,7 @@ public actor VaultEraser {
     private let hooks: Hooks
     private let makePlainStore: @Sendable () throws -> PersistedLocalVaultStore
     /// The erase underway, which a second call waits for rather than starting another.
-    private var erasing: Task<PersistedLocalVaultStore, any Error>?
+    private var erasing: (task: Task<PersistedLocalVaultStore, any Error>, keepsTheVaultSetAside: Bool)?
 
     /// - Parameters:
     ///   - directory: The vault's storage directory.
@@ -217,12 +217,24 @@ extension VaultEraser {
     }
 
     private func erase(keepingTheVaultSetAside: Bool) async throws -> PersistedLocalVaultStore {
-        if let erasing {
-            return try await erasing.value
+        while let running = erasing {
+            let store = try await running.task.value
+            // An erase that finds a start again running doesn't take its result, which kept the vault set aside: it
+            // runs in full once that's done.
+            if keepingTheVaultSetAside || !running.keepsTheVaultSetAside {
+                return store
+            }
+            if erasing?.task == running.task {
+                erasing = nil
+            }
         }
         let task = Task { try await eraseEverything(keepingTheVaultSetAside: keepingTheVaultSetAside) }
-        erasing = task
-        defer { erasing = nil }
+        erasing = (task, keepingTheVaultSetAside)
+        defer {
+            if erasing?.task == task {
+                erasing = nil
+            }
+        }
         return try await task.value
     }
 
@@ -232,6 +244,10 @@ extension VaultEraser {
         await hooks.releasePlainStore()
         // Read once: each read is a step of the erase.
         let journaled = try? stateFile.read()
+        // An erase that was stopped part way finishes as one, deleting what it meant to, never starting again.
+        if keepingTheVaultSetAside, journaled?.transition == .erasing {
+            throw VaultEraserError.anEraseIsUnfinished
+        }
         // Starting again that was stopped part way finishes the same way, whoever finishes it.
         let keepsSetAside = keepingTheVaultSetAside || journaled?.transition == .startingAgain
         if keepsSetAside {
@@ -246,7 +262,12 @@ extension VaultEraser {
             }
         }
         try await removeEveryVault(keepingSetAside: keepsSetAside)
-        try await deleteKeychainItems()
+        if keepsSetAside, journaled?.mode == .deviceKey, let key = try deviceKeyStore.deviceKey() {
+            // With the password off, only the device key opens the copy, so it's kept for it, apart from the device
+            // key, until the last copy goes (`VaultSetAsideCopies`).
+            try deviceKeyStore.keepDeviceKeyForSetAsideCopies(key)
+        }
+        try await deleteKeychainItems(keepingTheSetAsideKey: keepsSetAside)
         await Self.clearVaultSettings(in: defaults)
         // Attempted, not required, so a keychain that can't be written never stops an erase. Left on, it decides
         // nothing: with no password, there are no attempts to count or erase after, and setting a password turns it
@@ -340,7 +361,9 @@ extension VaultEraser {
             let name = url.lastPathComponent
             let isTemporary = name.hasPrefix(EncryptedVaultFile.temporaryFilePrefix)
             // Copies of the encrypted file, which open with what opened it: an erase removes every vault.
-            let isSetAside = !keepingSetAside && name.hasPrefix(EncryptedVaultSetAside.fileNamePrefix)
+            // With the mark of a removal of them left part way, which starting again leaves for launch to finish.
+            let isSetAside = !keepingSetAside
+                && (name.hasPrefix(EncryptedVaultSetAside.fileNamePrefix) || name == VaultSetAsideCopies.markerName)
             let isPlain = plainStoreFileNames.contains(name)
                 || name.hasPrefix(PersistedLocalVaultStoreArchives.directoryNamePrefix)
             if isTemporary || isSetAside || (includingThePlainStore && isPlain) {
@@ -358,9 +381,12 @@ extension VaultEraser {
         try? fileSystem.synchronizeDirectory(at: directory)
     }
 
-    private func deleteKeychainItems() async throws {
+    private func deleteKeychainItems(keepingTheSetAsideKey: Bool) async throws {
         for key in VaultIdentifiers.SecureStorageKey.allCases {
             try await delete(key)
+        }
+        if !keepingTheSetAsideKey {
+            try deviceKeyStore.removeSetAsideDeviceKey()
         }
     }
 
@@ -434,4 +460,10 @@ extension VaultEraser {
         try? fileSystem.synchronizeDirectory(at: directory)
         BackupPDFTemporaryFiles(fileManager: .default, directory: temporaryDirectory).deleteAll()
     }
+}
+
+/// Why `VaultEraser` couldn't start again.
+public enum VaultEraserError: Error, Equatable {
+    /// An erase was stopped part way: it has to finish, and delete what it meant to, before anything can start again.
+    case anEraseIsUnfinished
 }

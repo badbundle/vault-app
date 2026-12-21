@@ -188,6 +188,46 @@ extension VaultUnlockServiceTests {
         #expect(try sut.fileSystem.contents(of: sut.file.url) == before)
     }
 
+    /// A vault that opened without some records can be added to, but nothing in it is changed or deleted, which would
+    /// remove the copy of it kept aside, until the user allows it (E11).
+    @Test
+    @MainActor
+    func dataModel_vaultOpenedPartWay_changesNothingUntilAllowed() async throws {
+        let sut = try makeSUT(vaults: [
+            .init(password: "real", slot: realSlot, items: [], payload: UndecodablePayload.oneItemMissingAField.make()),
+        ])
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+        let dataModel = VaultDataModel(
+            vaultStore: sut.session,
+            vaultTagStore: sut.session,
+            vaultImporter: sut.session,
+            vaultDeleter: sut.session,
+            vaultKillphraseDeleter: sut.session,
+            vaultOtpAutofillStore: VaultOTPAutofillStoreMock(),
+            backupPasswordStore: BackupPasswordStoreMock(),
+            killphraseKeyStore: StubKillphraseKeyStore(),
+            killphraseRehashService: nil,
+            searchPassphraseKeyStore: StubSearchPassphraseKeyStore(),
+            searchPassphraseRehashService: nil,
+            backupEventLogger: BackupEventLoggerMock(),
+        )
+        await dataModel.reloadData()
+        let item = try #require(dataModel.items.first)
+        #expect(dataModel.unreadableRecords != nil)
+
+        await #expect(throws: VaultCopySetAsideError.changesNotAllowedYet) {
+            try await dataModel.delete(itemID: item.id)
+        }
+        await #expect(throws: VaultCopySetAsideError.changesNotAllowedYet) {
+            try await dataModel.deleteVault()
+        }
+        try await dataModel.insert(item: uniqueVaultItem().makeWritable())
+
+        dataModel.allowRemovingTheCopySetAside()
+        try await dataModel.delete(itemID: item.id)
+        #expect(try await sut.session.retrieve(query: .init()).items.count == 1)
+    }
+
     /// Opening the same damaged vault again keeps one copy. Once it's saved, the vault opens in full, and the copy
     /// stays (E9).
     @Test

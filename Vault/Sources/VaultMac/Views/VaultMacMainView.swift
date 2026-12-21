@@ -6,6 +6,7 @@ import VaultSettings
 /// The main window, once Vault is unlocked: the sidebar, the list of items with their live codes, and the open item's
 /// page, as Apple's Passwords app lays out the Mac's (docs/mac-app.md, decision 6).
 struct VaultMacMainView: View {
+    @State private var isConfirmingChangesToADamagedVault = false
     @State private var feed: VaultMacFeedModel
     var localSettings: LocalSettings
     var authentication: DeviceAuthenticationService
@@ -205,12 +206,32 @@ struct VaultMacMainView: View {
         .vaultMacItemRowHeight()
         .safeAreaInset(edge: .top) {
             if let unreadable = dataModel.unreadableRecords {
-                Label {
-                    Text(unreadable.summary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label {
+                        Text(unreadable.summary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    if !dataModel.allowsRemovingTheCopySetAside {
+                        Button("Allow Changes…") {
+                            isConfirmingChangesToADamagedVault = true
+                        }
+                        .accessibilityIdentifier("feed.unreadable-records.allow-changes")
+                    }
+                }
+                .confirmationDialog(
+                    "Allow changes to this vault?",
+                    isPresented: $isConfirmingChangesToADamagedVault,
+                ) {
+                    Button("Allow Changes", role: .destructive) {
+                        dataModel.allowRemovingTheCopySetAside()
+                    }
+                } message: {
+                    Text(
+                        "Changing or deleting anything in it removes the copy kept aside, with what couldn't be read. Restore that from a backup first if you can.",
+                    )
                 }
                 .font(.callout)
                 .padding(10)

@@ -15,6 +15,13 @@ public protocol VaultDeviceKeyStoring: Sendable {
     func makeNewDeviceKey() throws -> SymmetricKey
     /// Deletes the device key. Does nothing if there isn't one.
     func removeDeviceKey() throws
+    /// The device key kept for the copies of the vault file set aside when the user started again with the password
+    /// off (`VaultSetAsideCopies`), or `nil` if there isn't one. Nothing opens a vault with it.
+    func setAsideDeviceKey() throws -> SymmetricKey?
+    /// Keeps `key` for the copies set aside, in place of any kept before.
+    func keepDeviceKeyForSetAsideCopies(_ key: SymmetricKey) throws
+    /// Deletes the key kept for the copies set aside. Does nothing if there isn't one.
+    func removeSetAsideDeviceKey() throws
 }
 
 /// Keeps the device key in the keychain.
@@ -44,7 +51,28 @@ public struct VaultDeviceKeychainStore: VaultDeviceKeyStoring {
 
     /// The key's bytes, as the keychain returns them, are copied straight into the key and then zeroed.
     public func deviceKey() throws -> SymmetricKey? {
-        var query = Self.itemQuery(accessGroup: accessGroup)
+        try key(Self.itemQuery(accessGroup: accessGroup))
+    }
+
+    public func setAsideDeviceKey() throws -> SymmetricKey? {
+        try key(Self.itemQuery(accessGroup: accessGroup, service: Self.setAsideService))
+    }
+
+    public func keepDeviceKeyForSetAsideCopies(_ key: SymmetricKey) throws {
+        var keyData = key.withUnsafeBytes { Data($0) }
+        defer { SlotRandom.wipe(&keyData) }
+        try save(keyData, to: Self.itemQuery(accessGroup: accessGroup, service: Self.setAsideService))
+    }
+
+    public func removeSetAsideDeviceKey() throws {
+        try remove(Self.itemQuery(accessGroup: accessGroup, service: Self.setAsideService))
+    }
+
+    /// The set-aside key's own service, so no query for the device key ever finds it.
+    static let setAsideService = VaultIdentifiers.SecureStorageKey.vaultDeviceKey.keychainService + ".set-aside"
+
+    private func key(_ itemQuery: [String: Any]) throws -> SymmetricKey? {
+        var query = itemQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
@@ -67,13 +95,12 @@ public struct VaultDeviceKeychainStore: VaultDeviceKeyStoring {
         let key = SymmetricKey(size: .bits256)
         var keyData = key.withUnsafeBytes { Data($0) }
         defer { SlotRandom.wipe(&keyData) }
-        try save(keyData)
+        try save(keyData, to: Self.itemQuery(accessGroup: accessGroup))
         return key
     }
 
     /// Stores the key's bytes in the item. The queries holding them go when it returns, so they can be zeroed.
-    private func save(_ keyData: Data) throws {
-        let itemQuery = Self.itemQuery(accessGroup: accessGroup)
+    private func save(_ keyData: Data, to itemQuery: [String: Any]) throws {
         let attributes = Self.attributes(for: keyData)
         switch SecItemUpdate(itemQuery as CFDictionary, attributes as CFDictionary) {
         case errSecSuccess:
@@ -97,17 +124,24 @@ public struct VaultDeviceKeychainStore: VaultDeviceKeyStoring {
     }
 
     public func removeDeviceKey() throws {
-        let status = SecItemDelete(Self.itemQuery(accessGroup: accessGroup) as CFDictionary)
+        try remove(Self.itemQuery(accessGroup: accessGroup))
+    }
+
+    private func remove(_ itemQuery: [String: Any]) throws {
+        let status = SecItemDelete(itemQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw SwiftSecurityError(rawValue: status)
         }
     }
 
     /// Identifies the item: a password item for the device key, in `accessGroup`, that doesn't sync.
-    static func itemQuery(accessGroup: String?) -> [String: Any] {
+    static func itemQuery(
+        accessGroup: String?,
+        service: String = VaultIdentifiers.SecureStorageKey.vaultDeviceKey.keychainService,
+    ) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: VaultIdentifiers.SecureStorageKey.vaultDeviceKey.keychainService,
+            kSecAttrService as String: service,
             kSecAttrSynchronizable as String: false,
             // Makes macOS use the same keychain as iOS.
             kSecUseDataProtectionKeychain as String: true,

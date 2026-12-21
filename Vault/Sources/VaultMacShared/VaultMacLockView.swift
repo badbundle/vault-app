@@ -125,9 +125,11 @@ public struct VaultMacLockView: View {
                 Task { await startAgainKeepingTheVaultAside() }
             }
         } message: {
-            Text(
-                "This vault stays set aside on this Mac, still encrypted. Everything else is erased, the App Lock Password too. Then restore your items from your latest backup.",
-            )
+            // The password step is where a password vault opens; with the password off, the device key opens it.
+            Text(state.step == .password
+                ? "This vault stays set aside on this Mac, still encrypted with your App Lock Password. Everything else is erased, the password too, and Vault starts again with a new, empty vault. Then restore your items from your latest backup."
+                :
+                "This vault stays set aside on this Mac, still encrypted, and so does the key it's encrypted with. Everything else is erased, and Vault starts again with a new, empty vault. Then restore your items from your latest backup.")
         }
         .alert("Vault couldn't start again", isPresented: $startAgainFailed) {
             Button("OK", role: .cancel) {}
@@ -190,6 +192,8 @@ public struct VaultMacLockView: View {
                 : "This vault is damaged and couldn't be opened. Nothing was deleted. Start again with it set aside, then restore a backup."
         case .vaultFromANewerVersion:
             return "This vault was saved by a newer version of Vault. Update Vault to open it. Nothing was changed."
+        case .vaultCouldntKeepACopy:
+            return "Vault couldn't make room to keep a copy of this vault before opening it. Nothing was changed. Free up some space, then try again."
         }
     }
 
@@ -203,12 +207,14 @@ public struct VaultMacLockView: View {
         case .needsTheApp: "app-lock.message.needs-the-app"
         case .vaultUnreadable: "app-lock.message.vault-unreadable"
         case .vaultFromANewerVersion: "app-lock.message.vault-from-a-newer-version"
+        case .vaultCouldntKeepACopy: "app-lock.message.vault-couldnt-keep-a-copy"
         }
     }
 
     private var isShowingProblem: Bool {
         switch state.failure {
-        case .failed, .unavailable, .wrongPassword, .vaultUnreadable, .vaultFromANewerVersion: true
+        case .failed, .unavailable, .wrongPassword, .vaultUnreadable, .vaultFromANewerVersion,
+             .vaultCouldntKeepACopy: true
         case .none, .cancelled, .needsTheApp: false
         }
     }

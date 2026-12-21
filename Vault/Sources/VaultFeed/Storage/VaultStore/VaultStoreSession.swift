@@ -39,8 +39,13 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
     /// (`OpenVault.plain(_:)`), even if it's the same store again.
     private var plainStoreOpenings = 0
 
-    public init(target: Target) {
+    /// The copies of the vault file set aside, which a change removes first if they could still hold what it deletes
+    /// or replaces (MANIFESTO C6). `nil` where there are none to look for.
+    private let setAsideCopies: VaultSetAsideCopies?
+
+    public init(target: Target, setAsideCopies: VaultSetAsideCopies? = nil) {
         self.target = target
+        self.setAsideCopies = setAsideCopies
     }
 
     /// The encrypted vault the session reads and writes, if that's what it's switched to, and the `lockEpoch` it's
@@ -72,12 +77,28 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
         return try await operation()
     }
 
-    /// The records the open encrypted vault opened without, or `nil` if it opened in full, or none is open.
+    /// The records the open encrypted vault opened without, or `nil` if it opened in full, none is open, or the copy
+    /// of the vault kept aside with them has been removed since.
     public var unreadableRecords: VaultUnreadableRecords? {
-        if case let .unlocked(store) = target {
-            return store.unreadableRecords
+        guard case let .unlocked(store) = target, let unreadable = store.unreadableRecords else { return nil }
+        return setAsideCopies?.exist == false ? nil : unreadable
+    }
+
+    /// Removes the copies set aside before a change that deletes or replaces something they could still hold, so the
+    /// device keeps no memory of it (MANIFESTO C6). If they can't be removed, it throws and the change isn't made.
+    private func removeTheCopiesSetAside(unlessTheVaultIsEmpty: Bool = false) async throws {
+        guard let setAsideCopies, setAsideCopies.exist else { return }
+        if unlessTheVaultIsEmpty {
+            let isEmpty = try await withStore { store in
+                let items = try await store.retrieve(query: .init(), searchPassphraseMatcher: nil).items
+                let tags = try await store.retrieveTags()
+                return items.isEmpty && tags.isEmpty
+            }
+            if isEmpty {
+                return
+            }
         }
-        return nil
+        try setAsideCopies.removeAll()
     }
 
     public var isLocked: Bool {
@@ -230,12 +251,14 @@ extension VaultStoreSession: VaultStoreWriter {
     }
 
     public func update(id: Identifier<VaultItem>, item: VaultItem.Write) async throws {
+        try await removeTheCopiesSetAside()
         try await withStore { store in
             try await store.update(id: id, item: item)
         }
     }
 
     public func delete(id: Identifier<VaultItem>) async throws {
+        try await removeTheCopiesSetAside()
         try await withStore { store in
             try await store.delete(id: id)
         }
@@ -257,7 +280,8 @@ extension VaultStoreSession: VaultStoreEncryptedItemReplacer {
         _ old: EncryptedItem,
         with new: EncryptedItem,
     ) async throws -> Bool {
-        try await withStore { store in
+        try await removeTheCopiesSetAside()
+        return try await withStore { store in
             try await store.replaceEncryptedItem(id: id, old, with: new)
         }
     }
@@ -280,12 +304,14 @@ extension VaultStoreSession: VaultTagStoreWriter {
     }
 
     public func updateTag(id: Identifier<VaultItemTag>, item: VaultItemTag.Write) async throws {
+        try await removeTheCopiesSetAside()
         try await withStore { store in
             try await store.updateTag(id: id, item: item)
         }
     }
 
     public func deleteTag(id: Identifier<VaultItemTag>) async throws {
+        try await removeTheCopiesSetAside()
         try await withStore { store in
             try await store.deleteTag(id: id)
         }
@@ -294,12 +320,16 @@ extension VaultStoreSession: VaultTagStoreWriter {
 
 extension VaultStoreSession: VaultStoreImporter {
     public func importAndMergeVault(payload: VaultApplicationPayload) async throws {
+        // Into an empty vault, as after starting again, it replaces nothing.
+        try await removeTheCopiesSetAside(unlessTheVaultIsEmpty: true)
         try await withStore { store in
             try await store.importAndMergeVault(payload: payload)
         }
     }
 
     public func importAndOverrideVault(payload: VaultApplicationPayload) async throws {
+        // Into an empty vault, as after starting again, it replaces nothing.
+        try await removeTheCopiesSetAside(unlessTheVaultIsEmpty: true)
         try await withStore { store in
             try await store.importAndOverrideVault(payload: payload)
         }
@@ -308,6 +338,7 @@ extension VaultStoreSession: VaultStoreImporter {
 
 extension VaultStoreSession: VaultStoreDeleter {
     public func deleteVault() async throws {
+        try await removeTheCopiesSetAside()
         try await withStore { store in
             try await store.deleteVault()
         }
@@ -317,10 +348,23 @@ extension VaultStoreSession: VaultStoreDeleter {
 extension VaultStoreSession: VaultStoreKillphraseDeleter {
     @discardableResult
     public func deleteItems(matchingKillphrase: String, using matcher: any KillphraseMatcher) async -> Bool {
+        // Only known to match once it has deleted, so a removal of the copies set aside is marked first, for the next
+        // launch to finish if this one stops part way. All quietly, whether or not it matches (MANIFESTO C2).
+        let copies = setAsideCopies?.exist == true ? setAsideCopies : nil
+        let isMarked = (try? copies?.markRemoval()) != nil
         // Never throws: locked reads as "nothing matched", the same as every other way this finds nothing.
-        (try? await withStore(orWhenLocked: false) { store in
+        let deleted = (try? await withStore(orWhenLocked: false) { store in
             await store.deleteItems(matchingKillphrase: matchingKillphrase, using: matcher)
         }) ?? false
+        if let copies {
+            if deleted {
+                try? copies.removeAll()
+            }
+            if isMarked {
+                try? copies.unmarkRemoval()
+            }
+        }
+        return deleted
     }
 }
 

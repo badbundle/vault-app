@@ -68,13 +68,17 @@ public enum AppUnlockFailure: Equatable, Sendable {
     case vaultUnreadable
     /// The vault was saved by a newer version of Vault. Nothing was changed.
     case vaultFromANewerVersion
+    /// Some of the vault couldn't be read, and Vault couldn't keep a copy of it as it was before opening the rest,
+    /// as when the disk is full. Nothing was changed, and trying again once there's room opens it.
+    case vaultCouldntKeepACopy
 }
 
 extension AppUnlockFailure {
     /// The failure for an error opening the vault, once the password or device authentication was right.
     static func forOpening(_ error: any Error) -> AppUnlockFailure {
         switch error as? VaultUnlockError {
-        case .vaultUnreadable?, .vaultCouldntBeSetAside?: .vaultUnreadable
+        case .vaultUnreadable?: .vaultUnreadable
+        case .vaultCouldntBeSetAside?: .vaultCouldntKeepACopy
         case .vaultFromANewerVersion?: .vaultFromANewerVersion
         default: .failed
         }

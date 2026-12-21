@@ -15,9 +15,9 @@ import Foundation
 /// it was, its header says nothing about any vault (G33), and nothing in Vault ever decrypts it to disk. Only a later
 /// version of Vault, or someone helping the user recover it, with the vault's password, could read what's in it.
 ///
-/// They're kept until the user deletes them, or an erase, a killphrase that fires, or Delete All Data deletes every
-/// copy (see `docs/security-model.md`). A copy holds every vault in the file, so it's deleted whichever vault the
-/// killphrase was in.
+/// They're kept until an erase or Delete All Data deletes them, or a change deletes or replaces something they could
+/// still hold (`VaultSetAsideCopies`, and see `docs/security-model.md`). A copy holds every vault in the file, so it's
+/// deleted whichever vault the change was in.
 struct EncryptedVaultSetAside: Sendable {
     /// The start of every copy's name.
     static let fileNamePrefix = "vault-slots.set-aside-"
@@ -73,48 +73,61 @@ struct EncryptedVaultSetAside: Sendable {
     }
 }
 
-/// The copies of the encrypted vault file set aside, as the Backups page lists them and deletes them.
-public struct SetAsideEncryptedVaults: VaultStoreArchiving {
-    private let directory: URL
+/// Removes the copies of the vault file set aside (`EncryptedVaultSetAside`) before anything they could still hold is
+/// deleted or replaced, so the device keeps no memory of it (MANIFESTO C6), and the device key kept for them with the
+/// last one.
+///
+/// A change removes them before it's saved, and if they can't be removed, the change isn't made: a crash in between
+/// leaves the change unmade. A killphrase only knows it matched once it has deleted, so it marks the removal first
+/// (`vault-slots.removing-set-aside`), and the next launch finishes a removal it finds marked.
+public struct VaultSetAsideCopies: Sendable {
+    /// Marks a removal to finish.
+    static let markerName = "vault-slots.removing-set-aside"
 
-    public init(directory: URL) {
-        self.directory = directory
+    private let setAside: EncryptedVaultSetAside
+    private let deviceKeyStore: any VaultDeviceKeyStoring
+
+    public init(directory: URL, deviceKeyStore: any VaultDeviceKeyStoring = VaultDeviceKeychainStore()) {
+        self.init(directory: directory, fileSystem: LiveSlotFileSystem(), deviceKeyStore: deviceKeyStore)
     }
 
-    public func archives() -> [VaultStoreArchive] {
-        let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey]
-        let copies = (try? EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).copies())
-            ?? []
-        return copies.map { url in
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            return VaultStoreArchive(
-                url: url,
-                date: values?.creationDate ?? values?.contentModificationDate ?? .distantPast,
-            )
-        }
-        .sorted { $0.date < $1.date }
+    init(directory: URL, fileSystem: any SlotFileSystem, deviceKeyStore: any VaultDeviceKeyStoring) {
+        setAside = EncryptedVaultSetAside(directory: directory, fileSystem: fileSystem)
+        self.deviceKeyStore = deviceKeyStore
     }
 
-    public func deleteAll() throws {
-        try EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).removeAll()
-    }
-}
-
-/// Every vault set aside: the plain stores that didn't open, and the encrypted copies.
-public struct AllVaultStoreArchives: VaultStoreArchiving {
-    private let parts: [any VaultStoreArchiving]
-
-    public init(_ parts: [any VaultStoreArchiving]) {
-        self.parts = parts
+    private var marker: URL {
+        setAside.directory.appending(path: Self.markerName)
     }
 
-    public func archives() -> [VaultStoreArchive] {
-        parts.flatMap { $0.archives() }.sorted { $0.date < $1.date }
+    /// Whether any copy is set aside. If that can't be read, they're taken to be there.
+    public var exist: Bool {
+        (try? setAside.copies().isEmpty) != true
     }
 
-    public func deleteAll() throws {
-        for part in parts {
-            try part.deleteAll()
-        }
+    /// Removes every copy, then the key kept for them.
+    func removeAll() throws {
+        try setAside.removeAll()
+        try setAside.fileSystem.synchronizeDirectory(at: setAside.directory)
+        try deviceKeyStore.removeSetAsideDeviceKey()
+    }
+
+    /// Marks a removal, for the next launch to finish if this one doesn't.
+    func markRemoval() throws {
+        try setAside.fileSystem.createFile(at: marker, contents: Data(), protection: .complete)
+        try setAside.fileSystem.synchronizeDirectory(at: setAside.directory)
+    }
+
+    /// Removes the marker, once there's nothing left for it to finish.
+    func unmarkRemoval() throws {
+        try setAside.fileSystem.removeItem(at: marker)
+        try setAside.fileSystem.synchronizeDirectory(at: setAside.directory)
+    }
+
+    /// Finishes a removal that was marked and stopped part way, if there is one. Launch recovery calls it.
+    public func finishAMarkedRemoval() throws {
+        guard try setAside.fileSystem.fileSize(of: marker) != nil else { return }
+        try removeAll()
+        try unmarkRemoval()
     }
 }

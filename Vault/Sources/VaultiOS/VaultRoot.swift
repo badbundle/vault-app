@@ -210,9 +210,13 @@ public enum VaultRoot {
     /// written if the app converts it meanwhile.
     @MainActor
     public static let vaultStore: VaultStoreSession = {
-        guard let plainVaultStore else { return .init(target: .locked) }
-        guard isAppExtension else { return .init(target: .plain(plainVaultStore)) }
-        return .init(target: .plain(GuardedPlainVaultStore(store: plainVaultStore, directory: vaultStorageDirectory)))
+        let copies = VaultSetAsideCopies(directory: vaultStorageDirectory)
+        guard let plainVaultStore else { return .init(target: .locked, setAsideCopies: copies) }
+        guard isAppExtension else { return .init(target: .plain(plainVaultStore), setAsideCopies: copies) }
+        return .init(
+            target: .plain(GuardedPlainVaultStore(store: plainVaultStore, directory: vaultStorageDirectory)),
+            setAsideCopies: copies,
+        )
     }()
 
     /// The plain store's backup password, in the keychain.
@@ -729,10 +733,7 @@ public enum VaultRoot {
             return NoVaultStoreArchives()
         }
         #endif
-        return AllVaultStoreArchives([
-            PersistedLocalVaultStoreArchives(storageDirectory: vaultStorageDirectory),
-            SetAsideEncryptedVaults(directory: vaultStorageDirectory),
-        ])
+        return PersistedLocalVaultStoreArchives(storageDirectory: vaultStorageDirectory)
     }()
 
     /// Keeps the names of codes in Spotlight while the user has turned that on and App Lock is off (VAULT-72).

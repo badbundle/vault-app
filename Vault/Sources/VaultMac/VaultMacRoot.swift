@@ -144,8 +144,9 @@ enum VaultMacRoot {
     /// Where everything reads and writes the vault: the empty store until the password is set, then the encrypted
     /// vault, locked until it's unlocked.
     static let vaultStore: VaultStoreSession = {
-        guard let plainVaultStore else { return .init(target: .locked) }
-        return .init(target: .plain(plainVaultStore))
+        let copies = VaultSetAsideCopies(directory: vaultStorageDirectory)
+        guard let plainVaultStore else { return .init(target: .locked, setAsideCopies: copies) }
+        return .init(target: .plain(plainVaultStore), setAsideCopies: copies)
     }()
 
     /// The empty store's backup password and settings, which setting the password moves into the vault. There are

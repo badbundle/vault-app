@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import FoundationExtensions
 import Testing
@@ -63,56 +64,158 @@ extension VaultSetAsideTests {
     }
 }
 
-// MARK: - Killphrases
+// MARK: - Removing the copies
 
 extension VaultSetAsideTests {
-    /// A killphrase that fires deletes every copy set aside too: each is an older copy of every vault in the file, so
-    /// it could hold what was just deleted (MANIFESTO C6).
-    /// Deleting an item, or emptying the vault, deletes every copy set aside: the device keeps no memory of what was
-    /// deleted (MANIFESTO C6).
-    @Test(arguments: [false, true])
-    func delete_deletesEveryCopySetAside(emptiesTheVault: Bool) async throws {
-        let item = uniqueVaultItem()
-        let fixture = try EncryptedVaultFixture(state: EncryptedVaultStoreTests.state(items: [item]))
-        let fileSystem = try #require(fixture.file.fileSystem as? InMemorySlotFileSystem)
-        try EncryptedVaultSetAside(directory: fixture.file.directory, fileSystem: fileSystem).keep(fixture.bytes())
-        let sut = try await fixture.openStore()
+    /// What a change does to the copies set aside.
+    enum Change: String, CaseIterable, CustomTestStringConvertible, Sendable {
+        case deleteItem, updateItem, deleteVault, override, merge, killphrase
 
-        if emptiesTheVault {
-            try await sut.deleteVault()
-        } else {
-            try await sut.delete(id: item.id)
+        var testDescription: String {
+            rawValue
+        }
+    }
+
+    /// A session on a vault holding one item with a killphrase, encrypted or plain, with a copy of a vault file set
+    /// aside and the device key kept for it.
+    struct RemovalHarness {
+        let fileSystem: InMemorySlotFileSystem
+        let deviceKeys: InMemoryDeviceKeyStore
+        let copies: VaultSetAsideCopies
+        let session: VaultStoreSession
+        let item: VaultItem
+        /// The encrypted vault, read without faults, or `nil` for a plain one.
+        let fixture: EncryptedVaultFixture?
+        /// What the session's changes reach the files through, when made with faults.
+        let faults: FaultInjectingSlotFileSystem?
+
+        static func make(
+            plain: Bool,
+            items: [VaultItem] = [uniqueVaultItem(killphrase: "gone")],
+            withFaults: Bool = false,
+        ) async throws -> RemovalHarness {
+            let fileSystem = InMemorySlotFileSystem()
+            let directory = EncryptedVaultFixture.inMemoryDirectory
+            let faults = withFaults ? FaultInjectingSlotFileSystem(wrapping: fileSystem) : nil
+            let reached: any SlotFileSystem = faults ?? fileSystem
+            let deviceKeys = InMemoryDeviceKeyStore()
+            try deviceKeys.keepDeviceKeyForSetAsideCopies(SymmetricKey(size: .bits256))
+            try EncryptedVaultSetAside(directory: directory, fileSystem: fileSystem).keep(Data("an older file".utf8))
+            let copies = VaultSetAsideCopies(directory: directory, fileSystem: reached, deviceKeyStore: deviceKeys)
+            let target: VaultStoreSession.Target
+            var encrypted: EncryptedVaultFixture?
+            if plain {
+                let store = try PersistedLocalVaultStore.inMemory()
+                for item in items {
+                    try await store.insert(item: item.makeWritable())
+                }
+                target = .plain(store)
+            } else {
+                let fixture = try EncryptedVaultFixture(
+                    fileSystem: fileSystem,
+                    state: EncryptedVaultStoreTests.state(items: items),
+                )
+                target = try await .unlocked(fixture.through(reached).openStore())
+                encrypted = fixture
+            }
+            let session = VaultStoreSession(target: target, setAsideCopies: copies)
+            let item = try #require(try await session.retrieve(query: .init()).items.first)
+            return RemovalHarness(
+                fileSystem: fileSystem,
+                deviceKeys: deviceKeys,
+                copies: copies,
+                session: session,
+                item: item,
+                fixture: encrypted,
+                faults: faults,
+            )
         }
 
-        #expect(fileSystem.setAsideNames().isEmpty)
+        func make(_ change: Change) async throws {
+            switch change {
+            case .deleteItem: try await session.delete(id: item.id)
+            case .updateItem: try await session.update(id: item.id, item: uniqueVaultItem().makeWritable())
+            case .deleteVault: try await session.deleteVault()
+            case .override: try await session.importAndOverrideVault(payload: anyVaultApplicationPayload())
+            case .merge: try await session.importAndMergeVault(payload: anyVaultApplicationPayload())
+            case .killphrase: #expect(await session.deleteItems(matchingKillphrase: "gone", using: testDigester))
+            }
+        }
     }
 
-    @Test
-    func killphrase_thatFires_deletesEveryCopySetAside() async throws {
-        let item = uniqueVaultItem(killphrase: "gone")
-        let fixture = try EncryptedVaultFixture(state: EncryptedVaultStoreTests.state(items: [item]))
-        let fileSystem = try #require(fixture.file.fileSystem as? InMemorySlotFileSystem)
-        try EncryptedVaultSetAside(directory: fixture.file.directory, fileSystem: fileSystem).keep(fixture.bytes())
-        let sut = try await fixture.openStore()
+    /// Every change that deletes or replaces something the copies could still hold removes them first, and the
+    /// device key kept for them, in an encrypted vault and in the plain one starting again leaves (MANIFESTO C6).
+    @Test(arguments: Change.allCases, [false, true])
+    func change_thatDeletesOrReplaces_removesTheCopiesAndTheirKey(change: Change, plain: Bool) async throws {
+        let harness = try await RemovalHarness.make(plain: plain)
 
-        #expect(await sut.deleteItems(matchingKillphrase: "gone", using: testDigester))
+        try await harness.make(change)
 
-        #expect(fileSystem.setAsideNames().isEmpty)
+        #expect(harness.fileSystem.setAsideNames().isEmpty)
+        #expect(harness.deviceKeys.setAsideKey == nil)
+        #expect(!harness.copies.exist)
     }
 
-    /// A phrase that matches nothing leaves the copies set aside as they are (MANIFESTO C2).
+    /// Adding an item, a killphrase that matches nothing, or restoring into an empty vault, as after starting again,
+    /// deletes nothing, so the copies stay, and no removal is left marked.
+    @Test(arguments: [false, true])
+    func change_thatDeletesNothing_keepsTheCopies(plain: Bool) async throws {
+        let harness = try await RemovalHarness.make(plain: plain)
+        try await harness.session.insert(item: uniqueVaultItem().makeWritable())
+        #expect(await !harness.session.deleteItems(matchingKillphrase: "nothing", using: testDigester))
+        let empty = try await RemovalHarness.make(plain: plain, items: [uniqueVaultItem()])
+        try await empty.session.delete(id: empty.item.id)
+        try EncryptedVaultSetAside(directory: EncryptedVaultFixture.inMemoryDirectory, fileSystem: empty.fileSystem)
+            .keep(Data("kept again".utf8))
+        try await empty.session.importAndOverrideVault(payload: anyVaultApplicationPayload())
+
+        #expect(harness.fileSystem.setAsideNames().count == 1)
+        #expect(harness.deviceKeys.setAsideKey != nil)
+        #expect(!harness.fileSystem.fileNames(in: EncryptedVaultFixture.inMemoryDirectory)
+            .contains(VaultSetAsideCopies.markerName))
+        #expect(empty.fileSystem.setAsideNames().count == 1)
+    }
+
+    /// When the copies can't be removed, the change isn't made.
     @Test
-    func killphrase_thatMatchesNothing_leavesTheCopiesSetAside() async throws {
-        let fixture = try EncryptedVaultFixture(state: EncryptedVaultStoreTests.state(items: [
-            uniqueVaultItem(killphrase: "red"),
-        ]))
-        let fileSystem = try #require(fixture.file.fileSystem as? InMemorySlotFileSystem)
-        try EncryptedVaultSetAside(directory: fixture.file.directory, fileSystem: fileSystem).keep(fixture.bytes())
-        let sut = try await fixture.openStore()
+    func change_whenTheCopiesCantBeRemoved_isntMade() async throws {
+        let harness = try await RemovalHarness.make(plain: false, withFaults: true)
+        try #require(harness.faults).inject(.readOnly(fromStep: 1))
 
-        #expect(await !sut.deleteItems(matchingKillphrase: "nothing", using: testDigester))
+        await #expect(throws: (any Error).self) {
+            try await harness.session.delete(id: harness.item.id)
+        }
 
-        #expect(fileSystem.setAsideNames().count == 1)
+        #expect(try await harness.session.retrieve(query: .init()).items.count == 1)
+    }
+
+    /// A killphrase stopped at any step leaves the vault with what it matched, or the copies removed once the next
+    /// launch finishes what it marked.
+    @Test
+    func killphrase_stoppedAtAnyStep_neverLeavesTheCopiesOnceItsDeleted() async throws {
+        let clean = try await RemovalHarness.make(plain: false, withFaults: true)
+        let faults = try #require(clean.faults)
+        let before = faults.log.count
+        try await clean.make(.killphrase)
+        let stepCount = faults.log.count - before
+        #expect(stepCount > 4)
+
+        for step in 1 ... stepCount {
+            let harness = try await RemovalHarness.make(plain: false, withFaults: true)
+            let injector = try #require(harness.faults)
+            injector.inject(.crash(atStep: step))
+
+            _ = await harness.session.deleteItems(matchingKillphrase: "gone", using: testDigester)
+            injector.inject(nil)
+            try VaultSetAsideCopies(
+                directory: EncryptedVaultFixture.inMemoryDirectory,
+                fileSystem: harness.fileSystem,
+                deviceKeyStore: harness.deviceKeys,
+            ).finishAMarkedRemoval()
+
+            let isDeleted = try #require(harness.fixture).savedState().items.isEmpty
+            #expect(!isDeleted || harness.fileSystem.setAsideNames().isEmpty, "stopped at step \(step)")
+        }
     }
 }
 
@@ -215,12 +318,12 @@ extension VaultSetAsideTests {
     ])
     func summary_saysHowManyCouldntBeReadAndThatTheVaultIsKept(records: VaultUnreadableRecords, start: String) {
         #expect(records.summary.hasPrefix(start))
-        #expect(records.summary.contains("set aside on this device, still encrypted"))
+        #expect(records.summary.contains("kept on this device, still encrypted"))
     }
 
     @Test(arguments: [
         (VaultUnlockError.vaultUnreadable, AppUnlockFailure.vaultUnreadable),
-        (.vaultCouldntBeSetAside, .vaultUnreadable),
+        (.vaultCouldntBeSetAside, .vaultCouldntKeepACopy),
         (.vaultFromANewerVersion, .vaultFromANewerVersion),
         (.deviceKeyOpensNoVault, .failed),
     ])
@@ -232,5 +335,75 @@ extension VaultSetAsideTests {
     func forOpening_anyOtherError_isAFailure() {
         struct Other: Error {}
         #expect(AppUnlockFailure.forOpening(Other()) == .failed)
+    }
+
+    /// Only a version above this one's is from a newer version of Vault: one below the first is damaged.
+    @Test(arguments: [
+        (UInt32(0), VaultUnlockError.vaultUnreadable),
+        (EncryptedVaultPayload.currentVersion + 1, .vaultFromANewerVersion),
+    ])
+    func forAVaultThatDidntOpen_versionOnlyNewerAboveThisOne(version: UInt32, error: VaultUnlockError) {
+        let mapped = VaultUnlockError
+            .forAVaultThatDidntOpen(EncryptedVaultStoreError.unsupportedPayloadVersion(version))
+        #expect(mapped as? VaultUnlockError == error)
+    }
+}
+
+// MARK: - Starting again with the password off, and erasing
+
+extension VaultSetAsideTests {
+    /// With the password off, starting again keeps the device key for the copy, apart from the device key, so the
+    /// copy can still be opened; an erase deletes both.
+    @Test
+    func startAgain_withThePasswordOff_keepsTheDeviceKeyForTheCopy() async throws {
+        try await withTemporaryDirectory { directory in
+            let harness = try await VaultEraseHarness.deviceKeyDevice(in: directory)
+            let key = try #require(try harness.deviceKeys.deviceKey())
+
+            try await harness.makeEraser().startAgainKeepingTheVaultSetAside()
+
+            #expect(try harness.deviceKeys.deviceKey() == nil)
+            #expect(harness.deviceKeys.setAsideKey.map { $0 == key } == true)
+            #expect(try EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).copies()
+                .count == 1)
+
+            try await harness.makeEraser().erase()
+
+            #expect(harness.deviceKeys.setAsideKey == nil)
+            #expect(try EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).copies().isEmpty)
+        }
+    }
+
+    /// Starting again never takes over an erase that was stopped part way: that erase deletes what it meant to.
+    @Test
+    func startAgain_afterAnEraseStoppedPartWay_throwsAndKeepsNothing() async throws {
+        try await withTemporaryDirectory { directory in
+            let harness = try await VaultEraseHarness.encryptedDevice(in: directory)
+            var state = try harness.stateFile.read()
+            state.transition = .erasing
+            try harness.stateFile.write(state)
+
+            await #expect(throws: VaultEraserError.anEraseIsUnfinished) {
+                try await harness.makeEraser().startAgainKeepingTheVaultSetAside()
+            }
+            try await harness.makeEraser().erase()
+
+            #expect(try EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).copies().isEmpty)
+        }
+    }
+
+    /// An erase that finds a start again running runs in full once that's done, whichever comes first.
+    @Test
+    func erase_whileStartingAgain_runsInFull() async throws {
+        try await withTemporaryDirectory { directory in
+            let harness = try await VaultEraseHarness.encryptedDevice(in: directory)
+            let eraser = harness.makeEraser()
+
+            async let startingAgain: Void = { _ = try await eraser.startAgainKeepingTheVaultSetAside() }()
+            async let erasing: Void = { _ = try await eraser.erase() }()
+            _ = try await (startingAgain, erasing)
+
+            #expect(try EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).copies().isEmpty)
+        }
     }
 }

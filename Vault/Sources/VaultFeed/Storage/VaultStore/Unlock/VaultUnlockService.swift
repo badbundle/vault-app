@@ -232,7 +232,11 @@ extension VaultUnlockError {
         if error is CancellationError {
             return error
         }
-        if case EncryptedVaultStoreError.unsupportedPayloadVersion = error {
+        // Only a version above this one's is from a newer version of Vault. Below the first there's none, so a
+        // payload that says so is damaged.
+        if case let EncryptedVaultStoreError.unsupportedPayloadVersion(version) = error,
+           version > EncryptedVaultPayload.currentVersion
+        {
             return VaultUnlockError.vaultFromANewerVersion
         }
         if case VaultSlotFileError.unsupportedCompression = error {

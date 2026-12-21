@@ -238,7 +238,6 @@ extension EncryptedVaultStore: VaultStoreWriter {
     public func delete(id: Identifier<VaultItem>) async throws {
         try checkWrite()
         try await records.delete(id: id)
-        await removeTheCopiesSetAside()
     }
 }
 
@@ -305,7 +304,6 @@ extension EncryptedVaultStore: VaultStoreDeleter {
     public func deleteVault() async throws {
         try checkWrite()
         try await records.deleteVault()
-        await removeTheCopiesSetAside()
     }
 }
 
@@ -314,24 +312,7 @@ extension EncryptedVaultStore: VaultStoreKillphraseDeleter {
     public func deleteItems(matchingKillphrase: String, using matcher: any KillphraseMatcher) async -> Bool {
         // As for a phrase that matches nothing (MANIFESTO C2).
         guard (try? checkWrite()) != nil else { return false }
-        let deleted = await records.deleteItems(matchingKillphrase: matchingKillphrase, using: matcher)
-        if deleted {
-            await removeTheCopiesSetAside()
-        }
-        return deleted
-    }
-}
-
-extension EncryptedVaultStore {
-    /// Removes every copy of the vault file set aside (`EncryptedVaultSetAside`), once something has been deleted: a
-    /// copy is an older copy of every vault in the file, so it could hold what was just deleted, and the device keeps
-    /// no memory of it (MANIFESTO C6). Quietly: failing to remove one shows nothing (C2), and the next delete, an erase
-    /// or deleting it from the Backups page removes it.
-    private func removeTheCopiesSetAside() async {
-        let file = await persistence.file
-        _ = try? await file.withLock { _ in
-            try EncryptedVaultSetAside(directory: file.directory, fileSystem: file.fileSystem).removeAll()
-        }
+        return await records.deleteItems(matchingKillphrase: matchingKillphrase, using: matcher)
     }
 }
 

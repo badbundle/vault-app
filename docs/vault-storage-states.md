@@ -46,9 +46,9 @@ AES-GCM box ([`on-device-encryption.md`](./on-device-encryption.md#on-disk-forma
 | E6 | A slot's body damaged anywhere | "This vault is damaged and couldn't be opened. Nothing was deleted." (`vaultUnreadable`) | The file is left as it was. The password was right, so the attempt isn't left counted: tries of the right password never erase the vault | Start again with the vault set aside, from the lock screen, then restore a backup | `VaultUnlockServiceTests` `unlock_bodyDamaged_throwsResetsTheCountAndLeavesTheFile`, `unlock_passwordOpeningADamagedVault_throwsAtTheDeadline` |
 | E7 | Another vault's slot damaged | Nothing: this vault opens | Nothing changes | None needed | `VaultUnlockServiceTests` `unlock_anotherSlotDamaged_opensThisVault` |
 | E8 | A payload saved by a newer version of Vault | "This vault was saved by a newer version of Vault." (`vaultFromANewerVersion`) | Never opened, so this version can't drop what the newer one added by saving over it; the count is reset | Update Vault | `VaultUnlockServiceTests` `unlock_vaultFromANewerVersion_throwsResetsTheCountAndLeavesTheFile` |
-| E9 | A body that opens, with a payload that doesn't decode: not JSON, empty, cut short, missing `items`, or the vault's own metadata damaged | `vaultUnreadable`, as for E6, and none of the vault opens | The file is left as it was; the count is reset | As for E6 | `VaultUnlockServiceDamageTests` `unlock_payloadThatDoesntDecode_throwsResetsTheCountAndLeavesTheFile` |
+| E9 | A body that opens, with a payload that doesn't decode: not JSON, empty, cut short, missing `items`, the vault's own metadata damaged, or a payload version below the first | `vaultUnreadable`, as for E6, and none of the vault opens | The file is left as it was; the count is reset | As for E6 | `VaultUnlockServiceDamageTests` `unlock_payloadThatDoesntDecode_throwsResetsTheCountAndLeavesTheFile` |
 | E10 | A body compressed in a way this version doesn't know | As for E8 (`vaultFromANewerVersion`) | Never opened | Update Vault | `VaultSlotFileTests` `openPayload_refusesACompressionItDoesNotKnow` |
-| E11 | A payload that decodes, except for some items or tags | The vault opens without them, and the feed says how many couldn't be read | Before anything opens, the file is kept as it was, still encrypted, under a name of its own (`vault-slots.set-aside-…`), once for each different file. If it can't be kept, nothing opens. It's never deleted except by erasing, Delete All Data, deleting an item or the vault (G108), or the user on the Backups page | Restore what's missing from a backup | `VaultUnlockServiceDamageTests` `unlock_payloadWithARecordDamaged_opensWhatDecodesAndSetsTheFileAside`, `unlock_damagedVaultAgainAndAfterSaving_keepsOneCopy`, `unlock_damagedVaultThatCantBeSetAside_throwsAndOpensNothing`; `VaultSetAsideTests` |
+| E11 | A payload that decodes, except for some items or tags | The vault opens without them, and the feed says how many couldn't be read. Nothing in it is changed or deleted, only added to, until the user allows changes there | Before anything opens, the file is kept as it was, still encrypted, under a name of its own (`vault-slots.set-aside-…`), once for each different file. If it can't be kept, nothing opens (`vaultCouldntKeepACopy`: free up space and try again). A change that deletes or replaces anything removes the copies first, and isn't made if they can't be (G108) | Restore what's missing from a backup | `VaultUnlockServiceDamageTests` `unlock_payloadWithARecordDamaged_opensWhatDecodesAndSetsTheFileAside`, `unlock_damagedVaultAgainAndAfterSaving_keepsOneCopy`, `unlock_damagedVaultThatCantBeSetAside_throwsAndOpensNothing`; `VaultSetAsideTests` |
 
 ## The storage state
 
@@ -126,8 +126,8 @@ Each step of every write: `FaultInjectingSlotFileSystem` names them, and the tes
 
 What the tests show Vault doesn't do yet:
 
-- **E11:** nothing in the app opens a copy set aside. It's kept for a later tool to read back what it can.
-- **E11 on the Mac:** the Mac has no Backups page listing what's set aside, so only erasing removes a copy there.
+- **E11:** nothing in the app opens a copy set aside, and no page lists them. A copy is kept for a later tool to read
+  back what it can, and goes with the first change that deletes or replaces anything, on iOS and the Mac alike.
 - **P1 to P3, P8:** the app opens an empty vault after setting the store aside, and says so only on the Backups page.
 - **P10, W9:** a plain store locked by another process, and a full disk under SQLite, aren't tested.
 
@@ -138,10 +138,10 @@ What the tests show Vault doesn't do yet:
   right.
 - **E4:** whether to store a checksum of the header in its reserved bytes, so a damaged header can be told from a
   wrong password and isn't counted towards erasing. Today's versions refuse a file whose reserved bytes aren't zero.
-- **Starting again with the password off:** starting again erases the keychain, as erasing does, so the device key
-  goes and nothing on the device can open the copy set aside any more. Keeping the device key for it would keep a
-  key after an erase.
-- **Deleting an item after a partial open:** deleting any item or emptying the vault removes the copies set aside,
-  with what couldn't be read in them, so the device keeps no memory of what was deleted (MANIFESTO C6). Keeping them
-  instead would need C6 to make them an exception, as it does for backups.
+- **Starting again with the password off:** the device key is kept for the copies, apart from the device key, until
+  the last copy goes. That follows the suggested answer to Bradley's open question, and is easy to reverse: erasing
+  it instead would leave nothing on the device that opens the copy.
+- **Changing a vault after a partial open:** once the user allows changes, deleting or replacing anything removes
+  the copies set aside, with what couldn't be read in them, so the device keeps no memory of what was deleted
+  (MANIFESTO C6). Keeping them instead would need C6 to make them an exception, as it does for backups.
 - **A killphrase on an item that couldn't be read:** it can't fire, as the item's hash is in what didn't decode.
