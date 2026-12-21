@@ -48,8 +48,10 @@ public final class AppLockService {
     private let didChangeSettings: @MainActor () -> Void
 
     /// Counts locks. An authentication that was underway when the app locked again belongs to the earlier lock,
-    /// so its result is thrown away rather than unlocking the new one.
-    @ObservationIgnored private var lockGeneration = 0
+    /// so its result is thrown away rather than unlocking the new one. Anything else that waits for a prompt before it
+    /// shows or copies something from the vault, such as copying a locked code, checks it the same way: the app can
+    /// lock, and even be unlocked again, while the prompt is up.
+    @ObservationIgnored public private(set) var lockGeneration = 0
     /// Whether to start unlocking by itself as soon as the app is active: set on every lock, and spent on the first
     /// try, so a cancelled prompt isn't shown again until the user asks.
     @ObservationIgnored private var startsUnlockWhenActive = false

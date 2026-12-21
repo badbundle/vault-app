@@ -274,7 +274,8 @@ The same rules as iOS (G50), with AppKit's equivalents:
   focus otherwise.
 - An item's page shows its text without letting it be selected, so nothing on it is copied around Vault's clipboard:
   a note has Copy Note instead.
-- A locked code asks for Touch ID or the Mac's password before it's copied (G32).
+- A locked code asks for Touch ID or the Mac's password before it's copied (G32). If Vault locks while that prompt is
+  up, passing it copies nothing (G86).
 - Locking clears it at once, so what was copied from one vault isn't there for the next (C2).
 - Recovery phrases and private keys can't be copied (G41, G103, G105), and a drag out of the list gives only the
   item's ID (G51).
