@@ -176,6 +176,91 @@ struct BackupKeyDecryptorViewModelTests {
             #expect(sut.isDecrypting == false)
         }
     }
+
+    /// A derivation can't stop part way, so one that a cancelled attempt, or a closed screen, left running still takes
+    /// its 512 MiB. Trying again, on that screen or another, waits for it to end rather than deriving beside it.
+    @Test
+    func attemptDecryption_whileACancelledAttemptStillDerives_waitsForItToEnd() async throws {
+        await withLeakTracking {
+            let deriver = CountingKeyDeriver()
+            let derivations = BackupKeyDerivations()
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
+            let cancelled = makeSUT(
+                keyDeriverFactory: blockingDeriverFactory(deriver),
+                encryptedVaultDecoder: decoder,
+                derivations: derivations,
+            )
+            let retried = makeSUT(
+                keyDeriverFactory: blockingDeriverFactory(deriver),
+                encryptedVaultDecoder: decoder,
+                derivations: derivations,
+            )
+            cancelled.enteredPassword = "hello"
+            retried.enteredPassword = "hello"
+
+            let firstAttempt = Task { await cancelled.attemptDecryption() }
+            while deriver.started < 1 {
+                await Task.yield()
+            }
+            firstAttempt.cancel()
+            let secondAttempt = Task { await retried.attemptDecryption() }
+            // Time enough for a second derivation to start, if it were allowed to.
+            let deadline = ContinuousClock.now + .milliseconds(500)
+            while deriver.started < 2, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            deriver.release()
+            await firstAttempt.value
+            deriver.release()
+            await secondAttempt.value
+
+            #expect(deriver.started == 2)
+            #expect(deriver.mostAtOnce == 1)
+            #expect(cancelled.decryptionKeyState == .none)
+            #expect(retried.decryptionKeyState == .validDecryptionKey)
+        }
+    }
+
+    /// Cancelled while it waits its turn, an attempt never derives at all.
+    @Test
+    func attemptDecryption_cancelledWhileWaitingItsTurn_neverDerives() async throws {
+        await withLeakTracking {
+            let deriver = CountingKeyDeriver()
+            let derivations = BackupKeyDerivations()
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
+            let first = makeSUT(
+                keyDeriverFactory: blockingDeriverFactory(deriver),
+                encryptedVaultDecoder: decoder,
+                derivations: derivations,
+            )
+            let waiting = makeSUT(
+                keyDeriverFactory: blockingDeriverFactory(deriver),
+                encryptedVaultDecoder: decoder,
+                derivations: derivations,
+            )
+            first.enteredPassword = "hello"
+            waiting.enteredPassword = "hello"
+            let firstAttempt = Task { await first.attemptDecryption() }
+            while deriver.started < 1 {
+                await Task.yield()
+            }
+            let waitingAttempt = Task { await waiting.attemptDecryption() }
+            while !waiting.isDecrypting {
+                await Task.yield()
+            }
+
+            waitingAttempt.cancel()
+            deriver.release()
+            deriver.release() // for the waiting attempt, if it were let derive
+            await firstAttempt.value
+            await waitingAttempt.value
+
+            #expect(deriver.started == 1)
+            #expect(waiting.decryptionKeyState == .none)
+        }
+    }
 }
 
 // MARK: - Key derivations
@@ -263,6 +348,7 @@ extension BackupKeyDecryptorViewModelTests {
         keyDeriverFactory: any VaultKeyDeriverFactory = VaultKeyDeriverFactoryTesting(),
         encryptedVaultDecoder: EncryptedVaultDecoderMock = EncryptedVaultDecoderMock(),
         decryptedVaultSubject: PassthroughSubject<VaultApplicationPayload, Never> = .init(),
+        derivations: BackupKeyDerivations = BackupKeyDerivations(),
     ) -> BackupKeyDecryptorViewModel {
         trackForMemoryLeaks(encryptedVaultDecoder)
         return trackForMemoryLeaks(BackupKeyDecryptorViewModel(
@@ -270,10 +356,11 @@ extension BackupKeyDecryptorViewModelTests {
             keyDeriverFactory: keyDeriverFactory,
             encryptedVaultDecoder: encryptedVaultDecoder,
             decryptedVaultSubject: decryptedVaultSubject,
+            derivations: derivations,
         ))
     }
 
-    private func blockingDeriverFactory(_ deriver: BlockingKeyDeriver) -> VaultKeyDeriverFactoryMock {
+    private func blockingDeriverFactory(_ deriver: some KeyDeriver<KeyData<32>>) -> VaultKeyDeriverFactoryMock {
         let factory = VaultKeyDeriverFactoryMock()
         factory.lookupVaultKeyDeriverHandler = { _ in
             VaultKeyDeriver(deriver: deriver, signature: .testing)
@@ -291,6 +378,39 @@ extension BackupKeyDecryptorViewModelTests {
         }
 
         func key(password _: Data, salt _: Data) throws -> KeyData<32> {
+            semaphore.wait()
+            return .zero()
+        }
+
+        func release() {
+            semaphore.signal()
+        }
+    }
+
+    /// Blocks each derivation until `release()`, counting how many start and how many run at once.
+    private final class CountingKeyDeriver: KeyDeriver, Sendable {
+        private let semaphore = DispatchSemaphore(value: 0)
+        private let counts = SharedMutex((started: 0, running: 0, mostAtOnce: 0))
+
+        var uniqueAlgorithmIdentifier: String {
+            "counting"
+        }
+
+        var started: Int {
+            counts.get(\.started)
+        }
+
+        var mostAtOnce: Int {
+            counts.get(\.mostAtOnce)
+        }
+
+        func key(password _: Data, salt _: Data) throws -> KeyData<32> {
+            counts.modify { counts in
+                counts.started += 1
+                counts.running += 1
+                counts.mostAtOnce = max(counts.mostAtOnce, counts.running)
+            }
+            defer { counts.modify { $0.running -= 1 } }
             semaphore.wait()
             return .zero()
         }

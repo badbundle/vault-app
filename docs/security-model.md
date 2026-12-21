@@ -242,7 +242,9 @@ These are known and accepted. Each is said where users will read it.
 - **Backup and item passwords need a lot of memory to derive.** v2's Argon2id takes 512 MiB for a backup and 256 MiB
   for an item, so it only ever runs in the app. On an iPhone short of free memory, iOS could end the app part way
   through a restore, or while it moves a backup key on, which then stays as it was. Nothing is lost, and trying again
-  with fewer apps open works. (G55, G68)
+  with fewer apps open works. A derivation can't stop once it's started, so one that Cancel or leaving the screen
+  left running goes on to the end, and the next try at a backup's password waits for it rather than deriving beside
+  it (`BackupKeyDerivations`). (G55, G68)
 - **On iOS, the widget extension can read the device key.** While the App Lock Password is off, the widgets show
   codes from the vault, as they do when there's never been a password, and the device key is what opens it then. So
   it stays in the App Group's keychain access group, which the widget extension has. The count of wrong passwords and

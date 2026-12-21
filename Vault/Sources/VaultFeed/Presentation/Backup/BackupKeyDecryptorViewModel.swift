@@ -37,17 +37,20 @@ public final class BackupKeyDecryptorViewModel {
     private let encryptedVault: EncryptedVault
     private let keyDeriverFactory: any VaultKeyDeriverFactory
     private let encryptedVaultDecoder: any EncryptedVaultDecoder<KeyData<32>>
+    private let derivations: BackupKeyDerivations
 
     public init(
         encryptedVault: EncryptedVault,
         keyDeriverFactory: any VaultKeyDeriverFactory,
         encryptedVaultDecoder: any EncryptedVaultDecoder<KeyData<32>>,
         decryptedVaultSubject: PassthroughSubject<VaultApplicationPayload, Never>,
+        derivations: BackupKeyDerivations = .shared,
     ) {
         self.encryptedVault = encryptedVault
         self.keyDeriverFactory = keyDeriverFactory
         self.encryptedVaultDecoder = encryptedVaultDecoder
         self.decryptedVaultSubject = decryptedVaultSubject
+        self.derivations = derivations
     }
 
     private struct MissingPasswordError: Error, LocalizedError {
@@ -74,8 +77,8 @@ public final class BackupKeyDecryptorViewModel {
             let keyDeriver = keyDeriverFactory.lookupVaultKeyDeriver(signature: signature)
             let password = enteredPassword
             let salt = encryptedVault.keygenSalt
-            // The user is waiting, so not at background priority, which an iPhone can keep to its efficiency cores.
-            let generatedKey = try await Task.userInitiated {
+            // After any derivation an earlier attempt left running, on this screen or another: one at a time.
+            let generatedKey = try await derivations.derive {
                 try keyDeriver.recreateEncryptionKey(password: password, salt: salt)
             }
             // Cancelling only stops the key deriver between its stages, so a cancelled attempt can still finish
