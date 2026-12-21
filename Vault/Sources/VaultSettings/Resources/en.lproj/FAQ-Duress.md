@@ -13,6 +13,7 @@ Some things can still give it away:
 - **An empty or brand new duress vault.** Items show when they were added, so a vault filled today looks new. Put some codes and notes in it early, and open it now and then, so it looks used.
 - **Your real vault's backups.** Backups saved on this device, or in a folder it can reach, can be found, and the duress vault's backup password won't open them. Keep your real vault's backups somewhere else, and give the duress vault its own backup password, backups and auto-backup folder.
 - **The folder picker.** When you choose an auto-backup folder, it opens where it was last used, which may be your real vault's folder.
+- **Widgets.** A widget keeps the site and account of the code it was set up with, and **Edit Widget** shows them, even while a duress vault is open and the widget shows Vault as locked. Vault can't clear them. Remove any widget set up with a code from your real vault.
 - **Older copies of this device's data,** such as an earlier iCloud, Time Machine or computer backup, compared with the vault as it is now.
 
 ## Can I have more than one?
@@ -42,3 +43,4 @@ A killphrase deletes an item, quietly, when you search for it in Vault. You set 
 - It deletes the item as soon as the search is exactly the phrase, even partway through typing something longer. Capitals count, and spaces at either end don't. Choose a phrase you'd never type on the way to another search.
 - It only works in Vault's own search, not in AutoFill's.
 - It deletes the item from this vault. Backups made before then still have it, as **About Backups** explains.
+- It can't reach widgets. A widget set up with the code shows it as unavailable once it's deleted, but **Edit Widget** still shows its site and account until you remove the widget. So don't put a code with a killphrase on a widget. The same goes for a code you hide or lock after putting it on a widget.
