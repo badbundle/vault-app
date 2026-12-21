@@ -138,12 +138,13 @@ What the tests show Vault doesn't do yet:
 - **E3:** whether to try the slots of a file whose header is damaged only in a field with one right value, by
   putting that value back. The boxes authenticate the header, so a slot that then opens proves the header was
   right.
-- **E4:** whether to store a checksum of the header in its reserved bytes, so a damaged header can be told from a
-  wrong password and isn't counted towards erasing. Today's versions refuse a file whose reserved bytes aren't zero.
+- **E4:** a checksum of the header in its reserved bytes, so a damaged header can be told from a wrong password and
+  isn't counted towards erasing, comes later, with the next format change. Today's versions refuse a file whose
+  reserved bytes aren't zero.
 - **Starting again with the password off:** the device key is kept for the copies, apart from the device key, until
-  the last copy goes. That follows the suggested answer to Bradley's open question, and is easy to reverse: erasing
-  it instead would leave nothing on the device that opens the copy.
+  the last copy goes. Decided, since erasing it instead would leave nothing on the device that opens the copy.
 - **Changing a vault after a partial open:** once the user allows changes, deleting or replacing anything removes
   the copies set aside, with what couldn't be read in them, so the device keeps no memory of what was deleted
-  (MANIFESTO C6). Keeping them instead would need C6 to make them an exception, as it does for backups.
+  (MANIFESTO C6). Decided: keeping them instead would need C6 to make them an exception, as it does for backups.
 - **A killphrase on an item that couldn't be read:** it can't fire, as the item's hash is in what didn't decode.
+  Accepted as a limit (G108).
