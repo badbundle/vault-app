@@ -46,6 +46,27 @@ struct VaultMacCopierTests {
         #expect(pasteboard.string(forType: .string) == "123456")
     }
 
+    /// A click starts the copy in a task of its own, so Vault can lock, and clear what it copied, before the copy runs.
+    /// It then copies nothing, whether the code is locked or not.
+    @Test(arguments: [false, true])
+    func copy_whileVaultIsLocked_copiesNothingAndAsksNothing(requiresAuthenticationToCopy: Bool) async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let action = VaultTextCopyAction(
+            text: "123456",
+            requiresAuthenticationToCopy: requiresAuthenticationToCopy,
+            contentType: .otp,
+        )
+        let appLock = try await makeUnlockedAppLock()
+        appLock.lockNow()
+        let policy = PassingAfter { Issue.record("Nothing should be asked while Vault is locked") }
+
+        let copied = try await makeSUT(pasteboard: pasteboard, policy: policy, appLock: appLock).copy(action)
+
+        #expect(!copied)
+        #expect(pasteboard.string(forType: .string) == nil)
+    }
+
     /// Another app coming to the front locks Vault while its Touch ID prompt is up, and the prompt stays up. Passing it
     /// then copies nothing: the lock has cleared what Vault copied.
     @Test
