@@ -48,7 +48,7 @@ AES-GCM box ([`on-device-encryption.md`](./on-device-encryption.md#on-disk-forma
 | E8 | A payload saved by a newer version of Vault | "This vault was saved by a newer version of Vault." (`vaultFromANewerVersion`) | Never opened, so this version can't drop what the newer one added by saving over it; the count is reset | Update Vault | `VaultUnlockServiceTests` `unlock_vaultFromANewerVersion_throwsResetsTheCountAndLeavesTheFile` |
 | E9 | A body that opens, with a payload that doesn't decode: not JSON, empty, cut short, missing `items`, the vault's own metadata damaged, or a payload version below the first | `vaultUnreadable`, as for E6, and none of the vault opens | The file is left as it was; the count is reset | As for E6 | `VaultUnlockServiceDamageTests` `unlock_payloadThatDoesntDecode_throwsResetsTheCountAndLeavesTheFile` |
 | E10 | A body compressed in a way this version doesn't know | As for E8 (`vaultFromANewerVersion`) | Never opened | Update Vault | `VaultSlotFileTests` `openPayload_refusesACompressionItDoesNotKnow` |
-| E11 | A payload that decodes, except for some items or tags | The vault opens without them, and the feed says how many couldn't be read. The vault keeps that in its own metadata, so it still says so after a save. Its items and tags aren't edited, deleted or restored over until the user allows changes there | Before anything opens, the file is kept as it was, still encrypted, under a name of its own (`vault-slots.set-aside-…`), once for each different file. If it can't be kept, nothing opens (`vaultCouldntKeepACopy`: free up space and try again). A change that deletes or replaces anything removes the copies first, and isn't made if they can't be (G108) | Restore what's missing from a backup | `VaultUnlockServiceDamageTests` `unlock_payloadWithARecordDamaged_opensWhatDecodesAndSetsTheFileAside`, `unlock_damagedVaultAgainAndAfterSaving_keepsOneCopy`, `unlock_damagedVaultThatCantBeSetAside_throwsAndOpensNothing`; `VaultSetAsideTests` |
+| E11 | A payload that decodes, except for some items or tags | The vault opens without them, and the feed says how many couldn't be read. The vault keeps that in its own metadata, so it still says so after a save. Its items and tags aren't edited, deleted or restored over, and no duress vault is made from it, until the user allows changes there | Before anything opens, the file is kept as it was, still encrypted, under a name of its own (`vault-slots.set-aside-…`), once for each different file. If it can't be kept, nothing opens (`vaultCouldntKeepACopy`: free up space and try again). A change that deletes or replaces anything removes the copies first, and isn't made if they can't be (G108) | Restore what's missing from a backup | `VaultUnlockServiceDamageTests` `unlock_payloadWithARecordDamaged_opensWhatDecodesAndSetsTheFileAside`, `unlock_damagedVaultAgainAndAfterSaving_keepsOneCopy`, `unlock_damagedVaultThatCantBeSetAside_throwsAndOpensNothing`; `VaultSetAsideTests` |
 
 ## The storage state
 
@@ -127,7 +127,9 @@ Each step of every write: `FaultInjectingSlotFileSystem` names them, and the tes
 What the tests show Vault doesn't do yet:
 
 - **E11:** nothing in the app opens a copy set aside, and no page lists them. A copy is kept for a later tool to read
-  back what it can, and goes with the first change that deletes or replaces anything, on iOS and the Mac alike.
+  back what it can, and goes with the first change that deletes or replaces anything, on iOS and the Mac alike. An
+  older app, which reads the same payload version, drops the vault's record that it opened part way the next time it
+  saves (G108).
 - **P1 to P3, P8:** the app opens an empty vault after setting the store aside, and says so only on the Backups page.
 - **P10, W9:** a plain store locked by another process, and a full disk under SQLite, aren't tested.
 

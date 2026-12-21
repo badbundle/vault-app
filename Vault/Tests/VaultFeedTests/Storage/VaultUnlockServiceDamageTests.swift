@@ -223,9 +223,59 @@ extension VaultUnlockServiceTests {
         }
         try await dataModel.insert(item: uniqueVaultItem().makeWritable())
 
-        dataModel.allowRemovingTheCopySetAside()
+        await dataModel.allowRemovingTheCopySetAside()
         try await dataModel.delete(itemID: item.id)
         #expect(try await sut.session.retrieve(query: .init()).items.count == 1)
+    }
+
+    /// A damaged vault says it opened part way from its own metadata, through a lock and the next unlock, so a
+    /// killphrase that matches leaves the notice, and what it refuses, as one that matches nothing does (C2, E11).
+    /// Only the deletion, and the copy it removes, differ.
+    @Test
+    @MainActor
+    func killphrase_onAVaultThatOpenedPartWay_leavesItShownTheSameOnceItsOpenAgain() async throws {
+        var shown = [String: [VaultSetAsideTests.Shown]]()
+        for phrase in ["gone", "nothing"] {
+            let state = try EncryptedVaultStoreTests.state(items: [
+                uniqueVaultItem(killphrase: "gone"),
+                uniqueVaultItem(),
+            ])
+            let data = try UndecodablePayload.editing(EncryptedVaultPayload.encode(state).data) { json in
+                var items = json["items"] as? [[String: Any]] ?? []
+                items[1]["createdDate"] = nil
+                json["items"] = items
+            }
+            let sut = try makeSUT(
+                vaults: [.init(
+                    password: "real",
+                    slot: realSlot,
+                    items: [],
+                    payload: VaultSlotPayload(version: EncryptedVaultPayload.currentVersion, data: data),
+                )],
+                removesCopiesSetAside: true,
+            )
+            #expect(try await sut.service.unlock(password: "real") == .unlocked)
+            let dataModel = await VaultSetAsideTests.dataModel(on: sut.session)
+            let opened = await VaultSetAsideTests.shown(by: dataModel)
+
+            let deleted = await sut.session.deleteItems(matchingKillphrase: phrase, using: testDigester)
+            await sut.service.lock()
+            await dataModel.purgeVaultContents()
+            #expect(try await sut.service.unlock(password: "real") == .unlocked)
+            await dataModel.reloadData()
+
+            #expect(deleted == (phrase == "gone"))
+            #expect(try sut.inMemoryFileSystem().setAsideNames().isEmpty == deleted)
+            shown[phrase] = await [opened, VaultSetAsideTests.shown(by: dataModel)]
+        }
+
+        let expected = VaultSetAsideTests.Shown(
+            unreadable: VaultUnreadableRecords(items: 1, tags: 0),
+            allowsChanges: false,
+            refusesChanges: true,
+        )
+        #expect(shown["gone"] == [expected, expected])
+        #expect(shown["nothing"] == [expected, expected])
     }
 
     /// Opening the same damaged vault again keeps one copy. Once it's saved, the vault opens in full, the copy stays,

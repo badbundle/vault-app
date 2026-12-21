@@ -41,6 +41,27 @@ extension VaultSetAsideTests {
         #expect(salvaged.state.vault == vault)
     }
 
+    /// A vault that opened part way before, and has lost more records since, counts them all.
+    @Test
+    func decodeSalvaging_vaultThatOpenedPartWayBefore_addsToWhatItCounted() throws {
+        var state = try EncryptedVaultStoreTests.state(items: [uniqueVaultItem(), uniqueVaultItem()])
+        state.vault.openedPartWay = VaultUnreadableRecords(items: 2, tags: 1)
+        let data = try VaultUnlockServiceTests.UndecodablePayload.editing(
+            EncryptedVaultPayload.encode(state).data,
+        ) { json in
+            var items = json["items"] as? [[String: Any]] ?? []
+            items[0]["id"] = "not a UUID"
+            json["items"] = items
+        }
+
+        let salvaged = try EncryptedVaultPayload.decodeSalvaging(
+            VaultSlotPayload(version: EncryptedVaultPayload.currentVersion, data: data),
+        )
+
+        #expect(salvaged.unreadable == VaultUnreadableRecords(items: 1, tags: 0))
+        #expect(salvaged.state.vault.openedPartWay == VaultUnreadableRecords(items: 3, tags: 1))
+    }
+
     /// A payload that decodes in full is read as `decode(_:)` reads it, with nothing counted.
     @Test
     func decodeSalvaging_wholePayload_isTheVault() throws {
@@ -194,6 +215,55 @@ extension VaultSetAsideTests {
         #expect(try await harness.session.retrieve(query: .init()).items.count == 1)
     }
 
+    /// Emptying the vault is never refused because the copies can't be removed. If neither the removal nor its mark
+    /// could be written first, the removal is marked once the vault is empty, for the next launch to finish.
+    @Test
+    func deleteVault_whenTheMarkAndTheRemovalFail_marksTheRemovalAfterwards() async throws {
+        let harness = try await RemovalHarness.make(plain: false, withFaults: true)
+        let copyName = EncryptedVaultSetAside.fileName(for: Data("an older file".utf8))
+        let faults = try #require(harness.faults)
+        faults.inject(.failTheFirst(stepsNamed: [
+            "create \(VaultSetAsideCopies.markerName)",
+            "remove \(copyName)",
+        ]))
+
+        try await harness.session.deleteVault()
+
+        faults.inject(nil)
+        #expect(faults.log.filter { $0 == "create \(VaultSetAsideCopies.markerName)" }.count == 2)
+        #expect(try #require(harness.fixture).savedState().items.isEmpty)
+        #expect(harness.fileSystem.setAsideNames().count == 1)
+        try VaultSetAsideCopies(
+            directory: EncryptedVaultFixture.inMemoryDirectory,
+            fileSystem: harness.fileSystem,
+            deviceKeyStore: harness.deviceKeys,
+        ).finishAMarkedRemoval()
+        #expect(harness.fileSystem.setAsideNames().isEmpty)
+        #expect(!harness.fileSystem.fileNames(in: EncryptedVaultFixture.inMemoryDirectory)
+            .contains(VaultSetAsideCopies.markerName))
+    }
+
+    /// Emptying the vault that fails deletes nothing, so it leaves no removal marked for the next launch, and the
+    /// copies stay.
+    @Test
+    func deleteVault_thatFails_leavesNoRemovalMarked() async throws {
+        let harness = try await RemovalHarness.make(plain: false, withFaults: true)
+        let faults = try #require(harness.faults)
+        faults.inject(.failEvery(stepNamed: "create temp", fromStep: 1))
+
+        await #expect(throws: (any Error).self) {
+            try await harness.session.deleteVault()
+        }
+
+        faults.inject(nil)
+        #expect(faults.log.contains("create \(VaultSetAsideCopies.markerName)"))
+        #expect(!harness.fileSystem.fileNames(in: EncryptedVaultFixture.inMemoryDirectory)
+            .contains(VaultSetAsideCopies.markerName))
+        #expect(try #require(harness.fixture).savedState().items.count == 1)
+        #expect(harness.fileSystem.setAsideNames().count == 1)
+        #expect(harness.deviceKeys.setAsideKey != nil)
+    }
+
     /// A killphrase stopped, or failing, at any step leaves the vault with what it matched, or the copies removed once
     /// the next launch finishes what it marked.
     @Test(arguments: [false, true])
@@ -313,7 +383,7 @@ extension VaultSetAsideTests {
         try await dataModel.insert(item: uniqueVaultItem().makeWritable())
         #expect(harness.fileSystem.setAsideNames().count == 1)
 
-        dataModel.allowRemovingTheCopySetAside()
+        await dataModel.allowRemovingTheCopySetAside()
         try await dataModel.delete(itemID: harness.item.id)
 
         #expect(harness.fileSystem.setAsideNames().isEmpty)

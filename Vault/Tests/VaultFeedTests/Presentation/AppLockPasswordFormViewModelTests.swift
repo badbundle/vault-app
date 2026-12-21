@@ -464,6 +464,27 @@ struct AppLockPasswordFormViewModelTests {
         #expect(try await service.unlock(password: Self.password) == .accepted)
     }
 
+    /// A vault that opened part way makes no duress vault until the user allows changes to it, and the form says so
+    /// until it's submitted again.
+    @Test
+    func submit_setDuress_changesNotAllowedYet_saysSo() async throws {
+        let (sut, service, _) = try await makeSUT(purpose: .setDuress)
+        service.failure = VaultDuressVaultError.changesNotAllowedYet
+
+        await submitDuressPassword(Self.duressPassword, with: sut)
+
+        #expect(sut.state == .failed)
+        #expect(sut.isWaitingForChangesToBeAllowed)
+        #expect(!sut.isNewPasswordRefused)
+        #expect(sut.currentPassword.isEmpty)
+
+        service.failure = nil
+        await submitDuressPassword(Self.duressPassword, with: sut)
+
+        #expect(sut.state == .done)
+        #expect(!sut.isWaitingForChangesToBeAllowed)
+    }
+
     @Test
     func setDuress_refused_isForgottenOnceAnotherIsTyped() async throws {
         let (sut, _, _) = try await makeSUT(purpose: .setDuress)

@@ -226,7 +226,7 @@ struct VaultMacMainView: View {
                     isPresented: $isConfirmingChangesToADamagedVault,
                 ) {
                     Button("Allow Changes", role: .destructive) {
-                        dataModel.allowRemovingTheCopySetAside()
+                        Task { await dataModel.allowRemovingTheCopySetAside() }
                     }
                 } message: {
                     Text(

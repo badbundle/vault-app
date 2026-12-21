@@ -33,8 +33,11 @@ public struct VaultUnreadableRecords: Codable, Equatable, Sendable {
     }
 }
 
-/// Says how many of the open vault's records couldn't be read when it opened.
+/// Says how many of the open vault's records couldn't be read when it opened, and hears when the user allows changes
+/// to it.
 public protocol VaultStoreDamageReporting: Sendable {
     /// The records the open vault opened without, or `nil` if it opened in full, or no vault is open.
     var unreadableRecords: VaultUnreadableRecords? { get async }
+    /// Allows the changes to the open vault that remove the copies set aside, once the user has confirmed it.
+    func allowRemovingTheCopySetAside() async
 }

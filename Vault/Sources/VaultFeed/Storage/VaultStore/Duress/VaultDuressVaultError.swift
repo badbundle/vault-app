@@ -13,4 +13,7 @@ public enum VaultDuressVaultError: Error, Equatable, Sendable {
     case notEncrypted
     /// The open vault's list of duress slots isn't one the app writes, so it can't say where a duress vault goes.
     case unavailable
+    /// The open vault opened without some records, and the user hasn't allowed the changes that remove the copies set
+    /// aside (`VaultStoreSession.allowRemovingTheCopySetAside()`), which making a duress vault does.
+    case changesNotAllowedYet
 }

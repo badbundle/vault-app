@@ -34,7 +34,7 @@ struct UnreadableRecordsNotice: View {
         .accessibilityIdentifier("feed.unreadable-records")
         .confirmationDialog("Allow changes to this vault?", isPresented: $isConfirming, titleVisibility: .visible) {
             Button("Allow Changes", role: .destructive) {
-                dataModel.allowRemovingTheCopySetAside()
+                Task { await dataModel.allowRemovingTheCopySetAside() }
             }
         } message: {
             Text(UnreadableRecordsNotice.confirmation)

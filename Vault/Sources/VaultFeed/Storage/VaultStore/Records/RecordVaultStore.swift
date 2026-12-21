@@ -7,8 +7,9 @@ struct VaultRecordState: Equatable, Sendable {
     var items: [VaultItemRecord]
     /// Tags in the order they were first stored.
     var tags: [VaultTagRecord]
-    /// About the vault itself, rather than what's in it. Only changing its backup settings or its keyrings changes it:
-    /// deleting all data and override imports keep it.
+    /// About the vault itself, rather than what's in it. Changing its backup settings or its keyrings changes it, and
+    /// so does opening it without some records, which it then records, until that's forgotten
+    /// (`EncryptedVaultStore.forgetItOpenedPartWay()`). Deleting all data and override imports keep it.
     var vault = VaultMetadata()
 
     static let empty = VaultRecordState(items: [], tags: [])

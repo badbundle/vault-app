@@ -84,8 +84,15 @@ enum EncryptedVaultPayload {
                 tags: contents.tags.count - tags.count,
             )
             var vault = contents.vault
-            // Kept in the vault, so it still shows once a save has written it back without them.
-            vault.openedPartWay = unreadable
+            if !unreadable.isEmpty {
+                // Kept in the vault, so it still shows once a save has written it back without them. A vault that
+                // opened part way before, and lost more records since, counts those as well.
+                let earlier = vault.openedPartWay ?? .none
+                vault.openedPartWay = VaultUnreadableRecords(
+                    items: earlier.items + unreadable.items,
+                    tags: earlier.tags + unreadable.tags,
+                )
+            }
             return Salvaged(state: VaultRecordState(items: items, tags: tags, vault: vault), unreadable: unreadable)
         }
     }

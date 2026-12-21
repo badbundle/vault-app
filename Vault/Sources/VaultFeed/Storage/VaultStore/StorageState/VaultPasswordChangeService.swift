@@ -269,8 +269,12 @@ extension VaultPasswordChangeService {
     /// in every vault. One that happens to open another vault is accepted without a word, as the design's "Same
     /// passwords" requires: nothing is tried against any other slot.
     ///
+    /// A vault that opened without some records is refused (`VaultDuressVaultError.changesNotAllowedYet`) until the
+    /// user allows changes to it, which remove the copy of it set aside: this does, then forgets that it opened part
+    /// way.
+    ///
     /// - Throws: `VaultDuressVaultError` if it's refused or can't be made, or what making it threw. The file is
-    ///   unchanged then.
+    ///   unchanged then, except that it may no longer say the vault opened part way.
     public func makeDuressVault(current: String, password: String) async throws -> VaultPasswordChangeResult {
         try await whileChanging {
             let vault = try await openVault(inMode: .password, orThrow: .passwordIsNotOn)
@@ -279,6 +283,11 @@ extension VaultPasswordChangeService {
             }
             guard Self.normalized(current) != Self.normalized(password) else {
                 throw VaultDuressVaultError.matchesAppLockPassword
+            }
+            // A vault that opened part way keeps the copy of it set aside until the user allows changes to it.
+            let openedPartWay = await vault.store.unreadableRecords != nil
+            if openedPartWay, await !session.allowsRemovingTheCopySetAside(from: vault.store) {
+                throw VaultDuressVaultError.changesNotAllowedYet
             }
             // It replaces the duress vault made before, if any, which a copy set aside could still hold (MANIFESTO
             // C6), so the copies go first, every time, whether or not there are any.
@@ -289,6 +298,10 @@ extension VaultPasswordChangeService {
             )
             try copies.removeAll()
             try await session.whileUnlocked(vault.store, since: vault.lockEpoch) {
+                if openedPartWay {
+                    // The copy that held what it opened without is gone.
+                    try await vault.store.forgetItOpenedPartWay()
+                }
                 try await vault.store.makeDuressVault(password: password)
             }
             return .changed

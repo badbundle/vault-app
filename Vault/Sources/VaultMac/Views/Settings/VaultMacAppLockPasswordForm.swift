@@ -110,6 +110,9 @@ struct VaultMacAppLockPasswordForm: View {
         if viewModel.isNewPasswordRefused {
             return "Must be different from your App Lock Password."
         }
+        if viewModel.state == .failed, viewModel.isWaitingForChangesToBeAllowed {
+            return "Some of this vault couldn't be read. Choose Allow Changes at the top of your vault first. Nothing was changed."
+        }
         if viewModel.state == .failed {
             return "Vault couldn't do that. Nothing was changed. Try again."
         }

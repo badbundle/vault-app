@@ -954,9 +954,11 @@ extension VaultDataModel {
 
 extension VaultDataModel {
     /// Allows the changes that remove the copy of the vault kept aside, once the user has confirmed it: deleting or
-    /// changing anything, which the copy could still hold (MANIFESTO C6).
-    public func allowRemovingTheCopySetAside() {
+    /// changing anything, which the copy could still hold (MANIFESTO C6), or making a duress vault from it. The store
+    /// hears of it too, for what doesn't go through this model.
+    public func allowRemovingTheCopySetAside() async {
         allowsRemovingTheCopySetAside = true
+        await (vaultStore as? any VaultStoreDamageReporting)?.allowRemovingTheCopySetAside()
     }
 
     /// Throws while the open vault is one that opened without some records, and the user hasn't allowed the change

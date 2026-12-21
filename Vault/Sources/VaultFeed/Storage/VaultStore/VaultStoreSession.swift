@@ -42,6 +42,9 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
     /// The copies of the vault file set aside, which a change removes first if they could still hold what it deletes
     /// or replaces (MANIFESTO C6). `nil` where there are none to look for.
     private let setAsideCopies: VaultSetAsideCopies?
+    /// The vault that opened part way that the user has allowed changes to, though they remove the copies set aside
+    /// (`allowRemovingTheCopySetAside()`). Forgotten when the session locks or switches to another target.
+    private var changesAllowedTo: EncryptedVaultStore?
 
     public init(target: Target, setAsideCopies: VaultSetAsideCopies? = nil) {
         self.target = target
@@ -87,27 +90,42 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
         }
     }
 
+    /// Allows the changes to the open vault, if it opened part way, that remove the copies set aside, once the user
+    /// has confirmed it. Until then, making a duress vault from it is refused
+    /// (`VaultPasswordChangeService.makeDuressVault(current:password:)`). It lasts until the session locks or switches
+    /// to another target.
+    public func allowRemovingTheCopySetAside() {
+        changesAllowedTo = unlockedStore?.store
+    }
+
+    /// Whether `store` is the open vault, and the user has allowed changes to it that remove the copies set aside
+    /// (`allowRemovingTheCopySetAside()`).
+    func allowsRemovingTheCopySetAside(from store: EncryptedVaultStore) -> Bool {
+        guard let allowed = changesAllowedTo, let open = unlockedStore?.store else { return false }
+        return allowed === store && open === store
+    }
+
     /// Before a change that deletes or replaces something the copies set aside could still hold: removes them, so the
     /// device keeps no memory of it (MANIFESTO C6), and forgets that the vault opened part way. If they can't be
-    /// removed, it throws and the change isn't made.
+    /// removed, it throws and the change isn't made. All of it is a call underway on the store, so a lock waits for
+    /// it.
     private func removeTheCopiesSetAside(unlessTheVaultIsEmpty: Bool = false) async throws {
         let copies = setAsideCopies?.exist == true ? setAsideCopies : nil
-        let partlyOpened = unlockedStore?.store
-        let openedPartWay = await partlyOpened?.unreadableRecords != nil
-        guard copies != nil || openedPartWay else { return }
-        if unlessTheVaultIsEmpty {
-            let isEmpty = try await withStore { store in
+        try await withStore { store in
+            let partlyOpened = store as? EncryptedVaultStore
+            let openedPartWay = await partlyOpened?.unreadableRecords != nil
+            guard copies != nil || openedPartWay else { return }
+            if unlessTheVaultIsEmpty {
                 let hasItems = try await store.hasAnyItems
                 let tags = try await store.retrieveTags()
-                return !hasItems && tags.isEmpty
+                if !hasItems, tags.isEmpty {
+                    return
+                }
             }
-            if isEmpty {
-                return
+            try copies?.removeAll()
+            if openedPartWay {
+                try await partlyOpened?.forgetItOpenedPartWay()
             }
-        }
-        try copies?.removeAll()
-        if openedPartWay {
-            try await partlyOpened?.forgetItOpenedPartWay()
         }
     }
 
@@ -123,6 +141,7 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
     /// one has finished, so the old store isn't in use any more.
     public func switchTo(_ newTarget: Target) async {
         target = newTarget
+        changesAllowedTo = nil
         switch newTarget {
         case .locked: lockEpoch += 1
         case .plain: plainStoreOpenings += 1
@@ -149,6 +168,7 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
     @discardableResult
     public func lock() async -> Int {
         target = .locked
+        changesAllowedTo = nil
         lockEpoch += 1
         let epoch = lockEpoch
         notifyOpenVaultObservers()
@@ -352,13 +372,28 @@ extension VaultStoreSession: VaultStoreDeleter {
         // the next launch finishes it.
         let copies = setAsideCopies?.exist == true ? setAsideCopies : nil
         let isMarked = (try? copies?.markRemoval()) != nil
-        try await withStore { store in
-            try await store.deleteVault()
+        do {
+            try await withStore { store in
+                try await store.deleteVault()
+                // Nothing is left that it opened without.
+                try? await (store as? EncryptedVaultStore)?.forgetItOpenedPartWay()
+            }
+        } catch {
+            // Nothing was deleted, so the next launch mustn't remove the copies.
+            if isMarked {
+                try? copies?.unmarkRemoval()
+            }
+            throw error
         }
-        if let copies, (try? copies.removeAll()) != nil, isMarked {
-            try? copies.unmarkRemoval()
+        guard let copies else { return }
+        if (try? copies.removeAll()) != nil {
+            if isMarked {
+                try? copies.unmarkRemoval()
+            }
+        } else if !isMarked {
+            // A removal that failed stays marked, for the next launch to finish.
+            try? copies.markRemoval()
         }
-        try? await unlockedStore?.store.forgetItOpenedPartWay()
     }
 }
 
@@ -378,6 +413,8 @@ extension VaultStoreSession: VaultStoreKillphraseDeleter {
             let isFinished = !deleted || (try? copies.removeAll()) != nil
             if isMarked, isFinished {
                 try? copies.unmarkRemoval()
+            } else if !isMarked, !isFinished {
+                try? copies.markRemoval()
             }
         }
         return deleted

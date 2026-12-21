@@ -88,6 +88,9 @@ public final class AppLockPasswordFormViewModel {
     public private(set) var isOnlyAtTheLockScreen = false
     /// Why setting the password failed, if it's something the user can act on. `nil` for anything else.
     public private(set) var setFailure: SetFailure?
+    /// Whether the duress vault wasn't made because the open vault opened without some records, and the user hasn't
+    /// allowed changes to it yet (`VaultDuressVaultError.changesNotAllowedYet`). The screen says to allow them first.
+    public private(set) var isWaitingForChangesToBeAllowed = false
     /// Whether it's asking the user to agree to delete the copies of the vault set aside, before setting the password.
     public var isConfirmingSetAsideDeletion = false
 
@@ -188,6 +191,7 @@ public final class AppLockPasswordFormViewModel {
         state = .saving
         isCurrentPasswordWrong = false
         setFailure = nil
+        isWaitingForChangesToBeAllowed = false
         do {
             switch purpose {
             case .set:
@@ -218,6 +222,10 @@ public final class AppLockPasswordFormViewModel {
             isNewPasswordRefused = true
             refusedPasswordCount += 1
             state = .editing
+        } catch VaultDuressVaultError.changesNotAllowedYet {
+            isWaitingForChangesToBeAllowed = true
+            clearPasswords()
+            state = .failed
         } catch let error as VaultEncryptionError {
             setFailure = Self.setFailure(for: error)
             clearPasswords()
