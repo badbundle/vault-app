@@ -3,9 +3,11 @@ import Testing
 @testable import TestHelpers
 
 struct LeakTrackingTests {
-    @Test @LeakTracked
+    @Test
     func cleanDeallocation_recordsNoIssue() throws {
-        _ = trackForMemoryLeaks(Probe())
+        withLeakTracking {
+            _ = trackForMemoryLeaks(Probe())
+        }
     }
 
     @Test
@@ -26,16 +28,20 @@ struct LeakTrackingTests {
         }
     }
 
-    @Test @LeakTracked
+    @Test
     @MainActor
     func mainActor_cleanDeallocation_recordsNoIssue() throws {
-        _ = trackForMemoryLeaks(Probe())
+        withLeakTracking {
+            _ = trackForMemoryLeaks(Probe())
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     @MainActor
     func mainActor_async_cleanDeallocation_recordsNoIssue() throws {
-        _ = trackForMemoryLeaks(Probe())
+        withLeakTracking {
+            _ = trackForMemoryLeaks(Probe())
+        }
     }
 }
 

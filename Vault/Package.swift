@@ -1,6 +1,5 @@
 // swift-tools-version: 6.0
 
-import CompilerPluginSupport
 import PackageDescription
 
 let swiftLintVersion: Version = "0.65.1"
@@ -63,7 +62,6 @@ let package = Package(
         .package(url: "https://github.com/dm-zharov/swift-security.git", exact: "2.5.1"),
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", exact: "2.4.1"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", exact: swiftLintVersion),
-        .package(url: "https://github.com/swiftlang/swift-syntax", exact: "603.0.2"),
         // Tooling only: `make screenshots` runs its `framer` executable to put
         // marketing screenshots in device frames. Untagged upstream, so tracks
         // its main branch.
@@ -135,21 +133,10 @@ let package = Package(
             name: "TestHelpers",
             dependencies: [
                 "FoundationExtensions",
-                "TestHelpersMacros",
                 .product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
             ],
             swiftSettings: swiftSettings,
             plugins: targetPlugins,
-        ),
-        .macro(
-            name: "TestHelpersMacros",
-            dependencies: [
-                .product(name: "SwiftSyntax", package: "swift-syntax"),
-                .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
-                .product(name: "SwiftDiagnostics", package: "swift-syntax"),
-                .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
-            ],
-            swiftSettings: swiftSettings,
         ),
         .target(
             name: "VaultCore",

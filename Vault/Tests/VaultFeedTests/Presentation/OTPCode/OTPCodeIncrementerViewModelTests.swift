@@ -7,96 +7,112 @@ import VaultFeed
 
 @MainActor
 struct OTPCodeIncrementerViewModelTests {
-    @Test @LeakTracked
+    @Test
     func isButtonEnabled_isInitiallyTrue() throws {
-        let sut = makeSUT()
+        withLeakTracking {
+            let sut = makeSUT()
 
-        #expect(sut.isButtonEnabled)
+            #expect(sut.isButtonEnabled)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func isButtonEnabled_becomesDisabledAfterIncrementing() async throws {
-        let sut = makeSUT()
+        try await withLeakTracking {
+            let sut = makeSUT()
 
-        try await sut.incrementCounter()
+            try await sut.incrementCounter()
 
-        #expect(sut.isButtonEnabled == false)
+            #expect(sut.isButtonEnabled == false)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func isButtonEnabled_hasNoEffectIncrementingCounterMoreThanOnce() async throws {
-        let sut = makeSUT()
+        try await withLeakTracking {
+            let sut = makeSUT()
 
-        try await sut.incrementCounter()
-        try await sut.incrementCounter()
+            try await sut.incrementCounter()
+            try await sut.incrementCounter()
 
-        #expect(sut.isButtonEnabled == false)
+            #expect(sut.isButtonEnabled == false)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func isButtonEnabled_enablesAfterTimerCompletion() async throws {
-        let timer = IntervalTimerMock()
-        let sut = makeSUT(timer: timer)
+        try await withLeakTracking {
+            let timer = IntervalTimerMock()
+            let sut = makeSUT(timer: timer)
 
-        try await sut.incrementCounter()
-        #expect(sut.isButtonEnabled == false)
+            try await sut.incrementCounter()
+            #expect(sut.isButtonEnabled == false)
 
-        try await timer.finishTimer()
-        #expect(sut.isButtonEnabled == true)
+            try await timer.finishTimer()
+            #expect(sut.isButtonEnabled == true)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func incrementCounter_incrementsCounterWhileButtonEnabled() async throws {
-        let codePublisher = HOTPCodePublisher(hotpGenerator: .init(secret: Data()))
-        let sut = makeSUT(codePublisher: codePublisher)
+        try await withLeakTracking {
+            let codePublisher = HOTPCodePublisher(hotpGenerator: .init(secret: Data()))
+            let sut = makeSUT(codePublisher: codePublisher)
 
-        try await codePublisher.counterIncrementedPublisher().expect(valueCount: 1) {
-            try await sut.incrementCounter()
+            try await codePublisher.counterIncrementedPublisher().expect(valueCount: 1) {
+                try await sut.incrementCounter()
+            }
         }
     }
 
-    @Test @LeakTracked
+    @Test
     func incrementCounter_doesNotIncrementCounterWhileButtonDisabled() async throws {
-        let codePublisher = HOTPCodePublisher(hotpGenerator: .init(secret: Data()))
-        let sut = makeSUT(codePublisher: codePublisher)
+        try await withLeakTracking {
+            let codePublisher = HOTPCodePublisher(hotpGenerator: .init(secret: Data()))
+            let sut = makeSUT(codePublisher: codePublisher)
 
-        try await sut.incrementCounter() // disable button
+            try await sut.incrementCounter() // disable button
 
-        try await codePublisher.counterIncrementedPublisher()
-            .dropFirst() // the renderer publishes the first value right away, so ignore that
-            .expect(valueCount: 0) {
-                try? await sut.incrementCounter()
-            }
+            try await codePublisher.counterIncrementedPublisher()
+                .dropFirst() // the renderer publishes the first value right away, so ignore that
+                .expect(valueCount: 0) {
+                    try? await sut.incrementCounter()
+                }
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func incrementCounter_incrementsStore() async throws {
-        let incrementerStore = VaultStoreHOTPIncrementerMock()
-        let sut = makeSUT(incrementerStore: incrementerStore)
+        try await withLeakTracking {
+            let incrementerStore = VaultStoreHOTPIncrementerMock()
+            let sut = makeSUT(incrementerStore: incrementerStore)
 
-        try await confirmation { confirmation in
-            incrementerStore.incrementCounterHandler = { _ in
-                confirmation.confirm()
+            try await confirmation { confirmation in
+                incrementerStore.incrementCounterHandler = { _ in
+                    confirmation.confirm()
+                }
+                try await sut.incrementCounter()
             }
-            try await sut.incrementCounter()
         }
     }
 
-    @Test @LeakTracked
+    @Test
     func incrementCounter_doesNotTriggerPublishIfIncrementFailed() async throws {
-        let codePublisher = HOTPCodePublisher(hotpGenerator: .init(secret: Data()))
-        let incrementerStore = VaultStoreHOTPIncrementerMock()
-        let sut = makeSUT(codePublisher: codePublisher, incrementerStore: incrementerStore)
+        try await withLeakTracking {
+            let codePublisher = HOTPCodePublisher(hotpGenerator: .init(secret: Data()))
+            let incrementerStore = VaultStoreHOTPIncrementerMock()
+            let sut = makeSUT(codePublisher: codePublisher, incrementerStore: incrementerStore)
 
-        incrementerStore.incrementCounterHandler = { _ in
-            throw TestError()
-        }
-
-        try await codePublisher.counterIncrementedPublisher()
-            .dropFirst() // the renderer publishes the first value right away, so ignore that
-            .expect(valueCount: 0) {
-                try? await sut.incrementCounter()
+            incrementerStore.incrementCounterHandler = { _ in
+                throw TestError()
             }
+
+            try await codePublisher.counterIncrementedPublisher()
+                .dropFirst() // the renderer publishes the first value right away, so ignore that
+                .expect(valueCount: 0) {
+                    try? await sut.incrementCounter()
+                }
+        }
     }
 
     // MARK: - Helpers

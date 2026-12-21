@@ -10,153 +10,171 @@ import VaultKeygen
 
 @MainActor
 struct BackupKeyDecryptorViewModelTests {
-    @Test @LeakTracked
+    @Test
     func init_setsInitialState() throws {
-        let sut = makeSUT()
+        withLeakTracking {
+            let sut = makeSUT()
 
-        #expect(sut.enteredPassword == "")
-        #expect(sut.decryptionKeyState == .none)
+            #expect(sut.enteredPassword == "")
+            #expect(sut.decryptionKeyState == .none)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func canAttemptDecryption_falseIfPasswordEmpty() throws {
-        let sut = makeSUT()
-        sut.enteredPassword = ""
+        withLeakTracking {
+            let sut = makeSUT()
+            sut.enteredPassword = ""
 
-        #expect(sut.canAttemptDecryption == false)
+            #expect(sut.canAttemptDecryption == false)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func canAttemptDecryption_trueIfPasswordNotEmpty() throws {
-        let sut = makeSUT()
-        sut.enteredPassword = "a"
+        withLeakTracking {
+            let sut = makeSUT()
+            sut.enteredPassword = "a"
 
-        #expect(sut.canAttemptDecryption)
+            #expect(sut.canAttemptDecryption)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func attemptDecryption_validPasswordGeneratesConsistentlyWithSalt() async throws {
-        let vaultApplicationPayload = VaultApplicationPayload(userDescription: "my stuff", items: [], tags: [])
-        let decoder = EncryptedVaultDecoderMock()
-        // returned payload implies successful decryption
-        decoder.decryptAndDecodeHandler = { _, _ in vaultApplicationPayload }
-        let salt = Data(hex: "1234567890")
-        let vault = anyEncryptedVault(salt: salt)
-        let subject = PassthroughSubject<VaultApplicationPayload, Never>()
-        let sut = makeSUT(
-            encryptedVault: vault,
-            keyDeriverFactory: .testing,
-            encryptedVaultDecoder: decoder,
-            decryptedVaultSubject: subject,
-        )
-        sut.enteredPassword = "hello"
+        await withLeakTracking {
+            let vaultApplicationPayload = VaultApplicationPayload(userDescription: "my stuff", items: [], tags: [])
+            let decoder = EncryptedVaultDecoderMock()
+            // returned payload implies successful decryption
+            decoder.decryptAndDecodeHandler = { _, _ in vaultApplicationPayload }
+            let salt = Data(hex: "1234567890")
+            let vault = anyEncryptedVault(salt: salt)
+            let subject = PassthroughSubject<VaultApplicationPayload, Never>()
+            let sut = makeSUT(
+                encryptedVault: vault,
+                keyDeriverFactory: .testing,
+                encryptedVaultDecoder: decoder,
+                decryptedVaultSubject: subject,
+            )
+            sut.enteredPassword = "hello"
 
-        await confirmation { confirmation in
-            let cancel = subject.sink { payload in
-                #expect(payload == vaultApplicationPayload)
-                confirmation.confirm()
+            await confirmation { confirmation in
+                let cancel = subject.sink { payload in
+                    #expect(payload == vaultApplicationPayload)
+                    confirmation.confirm()
+                }
+
+                await sut.attemptDecryption()
+
+                cancel.cancel()
             }
+
+            #expect(sut.decryptionKeyState == .validDecryptionKey)
+        }
+    }
+
+    @Test
+    func generateKey_emptyPasswordGeneratesError() async throws {
+        await withLeakTracking {
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.verifyCanDecryptHandler = { _, _ in throw TestError() }
+            let sut = makeSUT(encryptedVaultDecoder: decoder)
+            sut.enteredPassword = ""
 
             await sut.attemptDecryption()
 
-            cancel.cancel()
+            #expect(sut.decryptionKeyState.isError)
         }
-
-        #expect(sut.decryptionKeyState == .validDecryptionKey)
     }
 
-    @Test @LeakTracked
-    func generateKey_emptyPasswordGeneratesError() async throws {
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.verifyCanDecryptHandler = { _, _ in throw TestError() }
-        let sut = makeSUT(encryptedVaultDecoder: decoder)
-        sut.enteredPassword = ""
-
-        await sut.attemptDecryption()
-
-        #expect(sut.decryptionKeyState.isError)
-    }
-
-    @Test @LeakTracked
+    @Test
     func generateKey_keyDeriverErrorGeneratesError() async throws {
-        let sut = makeSUT(keyDeriverFactory: .failing)
-        sut.enteredPassword = "hello"
+        await withLeakTracking {
+            let sut = makeSUT(keyDeriverFactory: .failing)
+            sut.enteredPassword = "hello"
 
-        await sut.attemptDecryption()
+            await sut.attemptDecryption()
 
-        #expect(sut.decryptionKeyState.isError)
-    }
-
-    @Test @LeakTracked
-    func attemptDecryption_countsEveryFailedAttempt() async throws {
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
-        let sut = makeSUT(encryptedVaultDecoder: decoder)
-        sut.enteredPassword = "wrong"
-
-        await sut.attemptDecryption()
-        await sut.attemptDecryption()
-
-        // The same error both times: the count is what changes, so the second wrong password is felt too.
-        #expect(sut.decryptionKeyState.isError)
-        #expect(sut.failedAttemptCount == 2)
-    }
-
-    @Test @LeakTracked
-    func attemptDecryption_clearsTheLastErrorWhileDecrypting() async throws {
-        let deriver = BlockingKeyDeriver()
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
-        let sut = makeSUT(keyDeriverFactory: blockingDeriverFactory(deriver), encryptedVaultDecoder: decoder)
-        sut.enteredPassword = "wrong"
-        deriver.release()
-        await sut.attemptDecryption()
-        #expect(sut.decryptionKeyState.isError)
-
-        let decryption = Task { await sut.attemptDecryption() }
-        while !sut.isDecrypting {
-            await Task.yield()
+            #expect(sut.decryptionKeyState.isError)
         }
-
-        #expect(sut.decryptionKeyState == .none)
-
-        deriver.release()
-        await decryption.value
-        #expect(sut.decryptionKeyState.isError)
     }
 
-    @Test @LeakTracked
-    func attemptDecryption_cancelledDropsTheKeyWhenItArrives() async throws {
-        let deriver = BlockingKeyDeriver()
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
-        let subject = PassthroughSubject<VaultApplicationPayload, Never>()
-        let sut = makeSUT(
-            keyDeriverFactory: blockingDeriverFactory(deriver),
-            encryptedVaultDecoder: decoder,
-            decryptedVaultSubject: subject,
-        )
-        sut.enteredPassword = "hello"
+    @Test
+    func attemptDecryption_countsEveryFailedAttempt() async throws {
+        await withLeakTracking {
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
+            let sut = makeSUT(encryptedVaultDecoder: decoder)
+            sut.enteredPassword = "wrong"
 
-        await confirmation(expectedCount: 0) { sent in
-            let cancellable = subject.sink { _ in sent() }
+            await sut.attemptDecryption()
+            await sut.attemptDecryption()
+
+            // The same error both times: the count is what changes, so the second wrong password is felt too.
+            #expect(sut.decryptionKeyState.isError)
+            #expect(sut.failedAttemptCount == 2)
+        }
+    }
+
+    @Test
+    func attemptDecryption_clearsTheLastErrorWhileDecrypting() async throws {
+        await withLeakTracking {
+            let deriver = BlockingKeyDeriver()
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
+            let sut = makeSUT(keyDeriverFactory: blockingDeriverFactory(deriver), encryptedVaultDecoder: decoder)
+            sut.enteredPassword = "wrong"
+            deriver.release()
+            await sut.attemptDecryption()
+            #expect(sut.decryptionKeyState.isError)
+
             let decryption = Task { await sut.attemptDecryption() }
             while !sut.isDecrypting {
                 await Task.yield()
             }
 
-            // The deriver can't stop part way, so the key still arrives after the cancel.
-            decryption.cancel()
+            #expect(sut.decryptionKeyState == .none)
+
             deriver.release()
             await decryption.value
-
-            cancellable.cancel()
+            #expect(sut.decryptionKeyState.isError)
         }
+    }
 
-        #expect(decoder.decryptAndDecodeCallCount == 0)
-        #expect(sut.decryptionKeyState == .none)
-        #expect(sut.failedAttemptCount == 0)
-        #expect(sut.isDecrypting == false)
+    @Test
+    func attemptDecryption_cancelledDropsTheKeyWhenItArrives() async throws {
+        await withLeakTracking {
+            let deriver = BlockingKeyDeriver()
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
+            let subject = PassthroughSubject<VaultApplicationPayload, Never>()
+            let sut = makeSUT(
+                keyDeriverFactory: blockingDeriverFactory(deriver),
+                encryptedVaultDecoder: decoder,
+                decryptedVaultSubject: subject,
+            )
+            sut.enteredPassword = "hello"
+
+            await confirmation(expectedCount: 0) { sent in
+                let cancellable = subject.sink { _ in sent() }
+                let decryption = Task { await sut.attemptDecryption() }
+                while !sut.isDecrypting {
+                    await Task.yield()
+                }
+
+                // The deriver can't stop part way, so the key still arrives after the cancel.
+                decryption.cancel()
+                deriver.release()
+                await decryption.value
+
+                cancellable.cancel()
+            }
+
+            #expect(decoder.decryptAndDecodeCallCount == 0)
+            #expect(sut.decryptionKeyState == .none)
+            #expect(sut.failedAttemptCount == 0)
+            #expect(sut.isDecrypting == false)
+        }
     }
 }
 
@@ -164,69 +182,75 @@ struct BackupKeyDecryptorViewModelTests {
 
 extension BackupKeyDecryptorViewModelTests {
     /// Made by a newer version of Vault: it says so, rather than "Missing Key Deriver", without deriving anything.
-    @Test @LeakTracked
+    @Test
     func attemptDecryption_backupFromANewerVersion_saysToUpdateVault() async throws {
-        var vault = anyEncryptedVault()
-        vault.keygenSignature = "vault.keygen.backup.secure.v3"
-        let factory = VaultKeyDeriverFactoryMock()
-        let sut = makeSUT(encryptedVault: vault, keyDeriverFactory: factory)
-        sut.enteredPassword = "hello"
+        await withLeakTracking {
+            var vault = anyEncryptedVault()
+            vault.keygenSignature = "vault.keygen.backup.secure.v3"
+            let factory = VaultKeyDeriverFactoryMock()
+            let sut = makeSUT(encryptedVault: vault, keyDeriverFactory: factory)
+            sut.enteredPassword = "hello"
 
-        await sut.attemptDecryption()
+            await sut.attemptDecryption()
 
-        guard case let .error(error) = sut.decryptionKeyState else {
-            Issue.record("Unexpected state \(sut.decryptionKeyState)")
-            return
+            guard case let .error(error) = sut.decryptionKeyState else {
+                Issue.record("Unexpected state \(sut.decryptionKeyState)")
+                return
+            }
+            #expect(error.userTitle == "Needs a Newer Version of Vault")
+            #expect(error.userDescription == "This was made by a newer version of Vault. Update Vault, then try again.")
+            #expect(factory.lookupVaultKeyDeriverCallCount == 0)
         }
-        #expect(error.userTitle == "Needs a Newer Version of Vault")
-        #expect(error.userDescription == "This was made by a newer version of Vault. Update Vault, then try again.")
-        #expect(factory.lookupVaultKeyDeriverCallCount == 0)
     }
 
     /// The user is waiting, so deriving and decrypting run at user-initiated priority: at background priority an
     /// iPhone can keep them, and Argon2id's lane threads, to its efficiency cores.
-    @Test @LeakTracked
+    @Test
     func attemptDecryption_derivesAndDecryptsAtUserInitiatedPriority() async throws {
-        let deriver = QoSRecordingKeyDeriver()
-        let factory = VaultKeyDeriverFactoryMock()
-        factory.lookupVaultKeyDeriverHandler = { VaultKeyDeriver(deriver: deriver, signature: $0) }
-        let decoder = EncryptedVaultDecoderMock()
-        let decodingQoS = SharedMutex<qos_class_t?>(nil)
-        decoder.decryptAndDecodeHandler = { _, _ in
-            decodingQoS.modify { $0 = qos_class_self() }
-            return anyVaultApplicationPayload()
+        await withLeakTracking {
+            let deriver = QoSRecordingKeyDeriver()
+            let factory = VaultKeyDeriverFactoryMock()
+            factory.lookupVaultKeyDeriverHandler = { VaultKeyDeriver(deriver: deriver, signature: $0) }
+            let decoder = EncryptedVaultDecoderMock()
+            let decodingQoS = SharedMutex<qos_class_t?>(nil)
+            decoder.decryptAndDecodeHandler = { _, _ in
+                decodingQoS.modify { $0 = qos_class_self() }
+                return anyVaultApplicationPayload()
+            }
+            let sut = makeSUT(keyDeriverFactory: factory, encryptedVaultDecoder: decoder)
+            sut.enteredPassword = "hello"
+
+            await sut.attemptDecryption()
+
+            #expect(deriver.qualitiesOfService == [QOS_CLASS_USER_INITIATED])
+            #expect(decodingQoS.value == QOS_CLASS_USER_INITIATED)
         }
-        let sut = makeSUT(keyDeriverFactory: factory, encryptedVaultDecoder: decoder)
-        sut.enteredPassword = "hello"
-
-        await sut.attemptDecryption()
-
-        #expect(deriver.qualitiesOfService == [QOS_CLASS_USER_INITIATED])
-        #expect(decodingQoS.value == QOS_CLASS_USER_INITIATED)
     }
 
     /// A backup made with a stored v1 key moved on to v2 restores from the password: v1, then v2.
-    @Test @LeakTracked
+    @Test
     func attemptDecryption_backupMadeWithAKeyMovedOnToV2_recreatesThatKey() async throws {
-        let stored = try VaultKeyDeriver.Backup.Fast.v1.createEncryptionKey(password: "correct horse")
-        let upgraded = try VaultKeyDeriver.Backup.Fast.v1ThenV2.continueDerivation(from: stored)
-        var vault = anyEncryptedVault(salt: upgraded.salt)
-        vault.keygenSignature = upgraded.keyDervier.rawValue
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.decryptAndDecodeHandler = { key, _ in
-            guard key == upgraded.key else { throw TestError() }
-            return anyVaultApplicationPayload()
+        try await withLeakTracking {
+            let stored = try VaultKeyDeriver.Backup.Fast.v1.createEncryptionKey(password: "correct horse")
+            let upgraded = try VaultKeyDeriver.Backup.Fast.v1ThenV2.continueDerivation(from: stored)
+            var vault = anyEncryptedVault(salt: upgraded.salt)
+            vault.keygenSignature = upgraded.keyDervier.rawValue
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { key, _ in
+                guard key == upgraded.key else { throw TestError() }
+                return anyVaultApplicationPayload()
+            }
+            let sut = makeSUT(
+                encryptedVault: vault,
+                keyDeriverFactory: VaultKeyDeriverFactoryImpl(),
+                encryptedVaultDecoder: decoder,
+            )
+            sut.enteredPassword = "correct horse"
+
+            await sut.attemptDecryption()
+
+            #expect(sut.decryptionKeyState == .validDecryptionKey)
         }
-        let sut = makeSUT(
-            encryptedVault: vault,
-            keyDeriverFactory: VaultKeyDeriverFactoryImpl(),
-            encryptedVaultDecoder: decoder,
-        )
-        sut.enteredPassword = "correct horse"
-
-        await sut.attemptDecryption()
-
-        #expect(sut.decryptionKeyState == .validDecryptionKey)
     }
 }
 
