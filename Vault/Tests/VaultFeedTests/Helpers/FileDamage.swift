@@ -113,8 +113,9 @@ enum SlotFileRegion: Equatable, Sendable, CustomTestStringConvertible {
         }
     }
 
-    /// The region's byte flipped, in its lowest bit. For the version that's still an unknown version; for the slot
-    /// count, the KDF id, the zero gap and the reserved bytes, a value the format never writes.
+    /// The region's byte flipped, in its lowest bit. For the version that's 0, which no version writes, and reading
+    /// the vault file puts back; for the slot count, the KDF id, the zero gap and the reserved bytes, a value the
+    /// format never writes.
     func flipped(in file: VaultSlotFile) -> FileDamage {
         switch self {
         case .version, .slotCount, .kdfID:
