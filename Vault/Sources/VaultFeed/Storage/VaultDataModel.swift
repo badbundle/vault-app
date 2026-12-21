@@ -743,11 +743,13 @@ extension VaultDataModel {
 }
 
 extension VaultDataModel: VaultStoreHOTPIncrementer {
-    public func incrementCounter(id: Identifier<VaultItem>) async throws {
-        try await vaultStore.incrementCounter(id: id)
+    @discardableResult
+    public func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
+        let counter = try await vaultStore.incrementCounter(id: id)
         await reloadItems()
         await updateCurrentPayloadHash()
         onDataChanged?()
+        return counter
     }
 
     /// Advances a HOTP code's counter for a widget's link, as the widget itself would: only for a code a widget may

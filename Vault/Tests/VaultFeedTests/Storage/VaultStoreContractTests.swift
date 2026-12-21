@@ -1976,6 +1976,74 @@ struct VaultStoreContractTests {
         try await sut.assertStoreContains(exactlyTags: [tag2, tagX])
     }
 
+    /// Advancing a HOTP counter doesn't change the item's updated date, so another device's backup can hold a newer
+    /// copy of a code with a lower counter. Taking its counter would make the next code one already used.
+    @Test(arguments: VaultStoreEngine.allCases)
+    func importAndMergeVault_newerCopyOfAHOTPCode_keepsTheHigherStoredCounter(engine: VaultStoreEngine) async throws {
+        let sut = try await engine.makeStore()
+        let code = anyOTPAuthCode(type: .hotp(counter: 10))
+        let stored = uniqueVaultItem(item: .otpCode(code), updatedDate: Date(timeIntervalSince1970: 50))
+        try await sut.importAndMergeVault(payload: .init(userDescription: "", items: [stored], tags: []))
+        var lowerCounter = code
+        lowerCounter.type = .hotp(counter: 3)
+        let newer = uniqueVaultItem(
+            id: stored.id,
+            item: .otpCode(lowerCounter),
+            updatedDate: Date(timeIntervalSince1970: 60),
+            userDescription: "Edited",
+        )
+
+        try await sut.importAndMergeVault(payload: .init(userDescription: "", items: [newer], tags: []))
+
+        var expected = newer
+        expected.item = .otpCode(code)
+        try await sut.assertStoreContains(exactlyItems: [expected])
+    }
+
+    @Test(arguments: VaultStoreEngine.allCases)
+    func importAndMergeVault_olderCopyOfAHOTPCode_advancesTheStoredCounterToItsHigherOne(
+        engine: VaultStoreEngine,
+    ) async throws {
+        let sut = try await engine.makeStore()
+        let code = anyOTPAuthCode(type: .hotp(counter: 3))
+        let stored = uniqueVaultItem(item: .otpCode(code), updatedDate: Date(timeIntervalSince1970: 60))
+        try await sut.importAndMergeVault(payload: .init(userDescription: "", items: [stored], tags: []))
+        var higherCounter = code
+        higherCounter.type = .hotp(counter: 10)
+        let older = uniqueVaultItem(
+            id: stored.id,
+            item: .otpCode(higherCounter),
+            updatedDate: Date(timeIntervalSince1970: 50),
+            userDescription: "Older",
+        )
+
+        try await sut.importAndMergeVault(payload: .init(userDescription: "", items: [older], tags: []))
+
+        var expected = stored
+        expected.item = .otpCode(higherCounter)
+        try await sut.assertStoreContains(exactlyItems: [expected])
+    }
+
+    /// A copy with another secret is another code, so its counter has nothing to do with the stored one.
+    @Test(arguments: VaultStoreEngine.allCases)
+    func importAndMergeVault_newerCopyWithAnotherSecret_keepsItsOwnCounter(engine: VaultStoreEngine) async throws {
+        let sut = try await engine.makeStore()
+        let stored = uniqueVaultItem(
+            item: .otpCode(anyOTPAuthCode(type: .hotp(counter: 10))),
+            updatedDate: Date(timeIntervalSince1970: 50),
+        )
+        try await sut.importAndMergeVault(payload: .init(userDescription: "", items: [stored], tags: []))
+        let newer = uniqueVaultItem(
+            id: stored.id,
+            item: .otpCode(anyOTPAuthCode(type: .hotp(counter: 0))),
+            updatedDate: Date(timeIntervalSince1970: 60),
+        )
+
+        try await sut.importAndMergeVault(payload: .init(userDescription: "", items: [newer], tags: []))
+
+        try await sut.assertStoreContains(exactlyItems: [newer])
+    }
+
     @Test(arguments: VaultStoreEngine.allCases)
     func importAndOverrideVault_importsEmptyToEmptyVault(engine: VaultStoreEngine) async throws {
         let sut = try await engine.makeStore()

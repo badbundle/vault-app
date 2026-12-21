@@ -95,7 +95,8 @@ extension GuardedPlainVaultStore: VaultStoreWriter {
 }
 
 extension GuardedPlainVaultStore: VaultStoreHOTPIncrementer {
-    public func incrementCounter(id: Identifier<VaultItem>) async throws {
+    @discardableResult
+    public func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         try await whileStillPlain { try await store.incrementCounter(id: id) }
     }
 }

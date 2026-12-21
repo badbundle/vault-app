@@ -274,7 +274,8 @@ extension PersistedLocalVaultStore: VaultStoreWriter {
 // MARK: - VaultStoreHOTPIncrementer
 
 extension PersistedLocalVaultStore: VaultStoreHOTPIncrementer {
-    public func incrementCounter(id: Identifier<VaultItem>) async throws {
+    @discardableResult
+    public func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         do {
             let existing = try fetchVaultItem(id: id)
             guard let otpDetails = existing.otpDetails, otpDetails.counter != .max else { throw Error.invalidItem }
@@ -282,6 +283,7 @@ extension PersistedLocalVaultStore: VaultStoreHOTPIncrementer {
             modelContext.insert(otpDetails)
 
             try modelContext.save()
+            return otpDetails.counter.map { UInt64($0) }
         } catch {
             modelContext.rollback()
             throw error
@@ -469,20 +471,14 @@ extension PersistedLocalVaultStore: VaultTagStoreWriter {
 // MARK: - VaultStoreImporter
 
 extension PersistedLocalVaultStore: VaultStoreImporter {
-    /// Adds the payload's tags, and its items that are newer than the stored ones, all or nothing.
+    /// Adds the payload's tags, and its items that are newer than the stored ones, all or nothing, keeping the higher
+    /// counter of a HOTP code (`VaultItemMerge`).
     ///
     /// The merge is staged in a context of its own, as the override is, and saved in one go. If an item doesn't
     /// encode, or the save fails, the staged context is thrown away and the vault is left as it was.
     public func importAndMergeVault(payload: VaultApplicationPayload) async throws {
         let exported = try await exportVault(userDescription: "")
-        let itemUpdatedDates = exported.items
-            .reduce(into: [Identifier<VaultItem>: Date]()) { partialResult, nextItem in
-                partialResult[nextItem.id] = nextItem.metadata.updated
-            }
-        let itemsToImport = payload.items.filter {
-            // Only import item if it was updated more recently.
-            $0.metadata.updated > itemUpdatedDates[$0.id, default: .distantPast]
-        }
+        let merge = VaultItemMerge(payload: payload.items, stored: exported.items)
 
         // Staged away from `modelContext`, for two reasons:
         //
@@ -500,8 +496,15 @@ extension PersistedLocalVaultStore: VaultStoreImporter {
             try context.store(record: record)
         }
 
+        for (id, counter) in merge.countersToAdvance {
+            guard let otpDetails = try context.fetchVaultItemIfPresent(id: id.rawValue)?.otpDetails,
+                  let counter = Int64(exactly: counter)
+            else { continue }
+            otpDetails.counter = counter
+        }
+
         let itemEncoder = PersistedVaultItemEncoder(currentDate: currentDate)
-        for item in itemsToImport {
+        for item in merge.itemsToImport {
             let record = try itemEncoder.encode(
                 item: item.makeWritable(),
                 writeUpdateContext: item.makeImportingContext(),

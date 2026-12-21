@@ -52,7 +52,13 @@ public protocol VaultStoreWriter: Sendable {
 
 /// @mockable
 public protocol VaultStoreHOTPIncrementer: Sendable {
-    func incrementCounter(id: Identifier<VaultItem>) async throws
+    /// Advances the stored counter of the OTP item with `id`.
+    ///
+    /// - Returns: The counter the store holds once it's advanced, which is ahead of any counter read before if
+    ///   another process, such as a widget, advanced it meanwhile. `nil` for a code with no counter, which is left as
+    ///   it is.
+    @discardableResult
+    func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64?
 }
 
 /// @mockable

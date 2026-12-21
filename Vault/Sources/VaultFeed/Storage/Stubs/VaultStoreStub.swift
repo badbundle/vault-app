@@ -93,9 +93,12 @@ public final class VaultStoreStub: VaultStore {
 
     public private(set) var incrementCounterCallCount = 0
     public private(set) var incrementCounterArgValues = [Identifier<VaultItem>]()
-    public func incrementCounter(id: Identifier<VaultItem>) async throws {
+    public var incrementCounterHandler: (Identifier<VaultItem>) throws -> UInt64? = { _ in nil }
+    @discardableResult
+    public func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         incrementCounterCallCount += 1
         incrementCounterArgValues.append(id)
+        return try incrementCounterHandler(id)
     }
 
     public private(set) var replaceEncryptedItemArgValues = [(Identifier<VaultItem>, EncryptedItem, EncryptedItem)]()

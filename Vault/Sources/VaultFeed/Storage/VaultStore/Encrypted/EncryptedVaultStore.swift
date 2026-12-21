@@ -236,9 +236,10 @@ extension EncryptedVaultStore: VaultStoreWriter {
 }
 
 extension EncryptedVaultStore: VaultStoreHOTPIncrementer {
-    public func incrementCounter(id: Identifier<VaultItem>) async throws {
+    @discardableResult
+    public func incrementCounter(id: Identifier<VaultItem>) async throws -> UInt64? {
         try checkWrite()
-        try await records.incrementCounter(id: id)
+        return try await records.incrementCounter(id: id)
     }
 }
 

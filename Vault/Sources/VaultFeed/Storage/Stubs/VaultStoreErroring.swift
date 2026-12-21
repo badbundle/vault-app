@@ -63,7 +63,8 @@ public final class VaultStoreErroring: VaultStore, VaultTagStoreReader, VaultTag
         throw error
     }
 
-    public func incrementCounter(id _: Identifier<VaultItem>) async throws {
+    @discardableResult
+    public func incrementCounter(id _: Identifier<VaultItem>) async throws -> UInt64? {
         throw error
     }
 

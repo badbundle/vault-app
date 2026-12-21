@@ -45,7 +45,6 @@ final class HOTPPreviewViewGeneratorTests {
                     id: .new(),
                     codePublisher: .init(hotpGenerator: .init(secret: .random(count: 123))),
                     timer: IntervalTimerMock(),
-                    initialCounter: 0,
                     incrementerStore: VaultStoreHOTPIncrementerMock(),
                 )
             }
