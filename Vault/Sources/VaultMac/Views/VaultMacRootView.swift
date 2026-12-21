@@ -46,6 +46,7 @@ struct VaultMacRootView: View {
                     await VaultMacCopier(
                         pasteboard: VaultMacRoot.pasteboard,
                         authentication: VaultMacRoot.deviceAuthenticationService,
+                        appLock: VaultMacRoot.appLockService,
                     ).copy(action)
                 })
             }
