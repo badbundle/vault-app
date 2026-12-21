@@ -10,11 +10,6 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ## [Unreleased]
 
-### Added
-
-- Rate Vault, in About on iOS and in the Mac's About window and Help menu, opens Vault's App Store page to write a review. On the iPhone and iPad, Vault may also ask for a rating with Apple's own prompt, a moment after a backup is saved or Check a Backup opens one, at most once each time the app is opened, and Apple decides whether the prompt shows. Vault keeps no record of asking, so a copy of its files says nothing of it and it's the same in every vault, and the AutoFill extension and the widgets never ask
-- Check a Backup, on iOS and the Mac, in Backups: choose a PDF backup or an auto-backup, or on iOS scan a printed backup's QR codes, and type its password. Vault opens the backup and reads all of it, as a restore would, then says it opens and forgets it. Nothing on the device changes, and it says nothing about what the backup holds. Vault keeps the backup password so it can make backups without asking, so this is how to find out that a backup's password is still remembered, before it's needed. About Backups in Help says how
-
 ### Changed
 
 - When an older auto-backup setup is updated, Vault no longer adopts the backups already in its folder to clean up later. Two devices can back up to one iCloud Drive folder, so a file there that this device didn't write could be the other device's, and cleaning up only deletes files it wrote itself. Backups made before the update are never cleaned up automatically, so only you can remove them. Backups made after it are cleaned up as before
@@ -24,18 +19,28 @@ Only app binary versions >2.0 should be used in production for this reason.
 ### Fixed
 
 - On the Mac, copying a locked code could still put it on the clipboard after Vault had locked. Vault locks when another app comes to the front, even while its Touch ID or password prompt is up, and the prompt stayed up, so passing it then copied the code once the lock had cleared the clipboard. The code is now copied only if Vault hasn't locked since the prompt came up. Any code clicked just before Vault locked could also be copied once it had locked, as the copy runs a moment after the click; nothing is now copied while Vault is locked
-- An auto-backup that finished writing its file just as another vault opened, or Vault locked, left the file in the folder for good. Neither vault recorded it, so cleaning up never deleted it, and it kept the items as they were, even ones a killphrase deleted later. Auto-backup now deletes such a file straight away, and backs up again with the next change
 - An auto-backup that finished writing its file, or was recording it, just as another vault opened, Vault locked or the vault was erased, left the file in the folder for good. Neither vault recorded it, so cleaning up never deleted it, and it kept the items as they were, even ones a killphrase deleted later. Auto-backup now deletes such a file straight away, and backs up again with the next change
-- On the iPhone and iPad, with Require Unlock set to a delay, or App Lock off, locking the iPhone or leaving Vault while an App Lock Password was being set could leave Vault unlocked. Nothing locked the vault, as it wasn't encrypted yet, so coming back within the delay showed the newly encrypted vault without asking for Face ID or the password. Vault now locks as soon as the password is set if the iPhone locked or Vault went to the background meanwhile
 - On the iPhone and iPad, with Require Unlock set to a delay, or App Lock off, locking the iPhone or leaving Vault while an App Lock Password was being set could leave Vault unlocked. Nothing locked the vault, as it wasn't encrypted yet, so coming back within the delay showed the newly encrypted vault without asking for Face ID or the password. Vault now locks as soon as the password is set if the iPhone locked or Vault went to the background meanwhile, from the password's Face ID prompt on. On the Mac, switching to another app while the first launch sets the password now locks Vault once it's set too, so coming back asks for the password
 - In a vault without an App Lock Password, merging a backup left what it replaced in the store's files until Vault next opened: an item's old killphrase or search passphrase, or the text of a note the backup has encrypted. Merging now cleans the files straight away, as deleting an item, changing a killphrase and Import & Override already did
-- The Mac app could crash the first time a counter-based code's row was drawn while the window was being laid out, such as during a resize. Registering the codes' previews to be cleared when Vault locks could make the list draw itself again before the previews were ready. The previews are now made at launch, and registering them redraws nothing, on iOS too
-- On iOS 27.2, in a vault without an App Lock Password, merging a backup could take a tag off an item the backup didn't have. It took the item editing, Import & Override giving it the tag, then a merge giving another item the same tag. A merge now starts from what's saved, staged on its own as Import & Override already was, so a failed merge also leaves nothing to undo
 - After a widget had used a counter-based code, the next tap on it in the app could show a code already used, as the app counted on from the counter it last saw rather than the one the vault holds. Each tap now shows the code for the counter the vault holds once it's moved on. If moving the counter on failed, the code's button also stayed off until the app was opened again; it can now be tapped again at once
 - Merging a backup from another device could take a counter-based code's counter back, as using a code doesn't change when the item was last edited, so the next code would be one already used. A merge now keeps the higher counter of the same code, whichever copy it keeps
 - Auto-backup missed some changes, so the newest backup could be older than the vault. Using a counter-based code, moving an item, changing an item's or a tag's colour, an item moving to the stronger key derivation, and the keys a restore adds never started one, and an edit made while a backup was being made counted as backed up when it wasn't in it. Auto-backup now compares everything a backup holds, and what the backup it made holds, so each of these makes a new backup
 - Cancelling a backup's password while it was checked, or going back on the Mac, and then trying again could leave several of its slow key derivations running at once, each needing 512 MiB, which could make iOS close the app. A derivation can't stop once it's started, so the next try now waits for the one before it to end
 - On the iPhone and iPad, the prompt to rate Vault could come back after every unlock, rather than at most once each time the app is opened, as unlocking made the vault's screens again and with them a fresh record of not having asked. The record is now kept for the whole time the app is open
+
+## [2.3] - 2026-11-21
+
+Released on iOS and the Mac on 21 November 2026.
+
+### Added
+
+- Rate Vault, in About on iOS and in the Mac's About window and Help menu, opens Vault's App Store page to write a review. On the iPhone and iPad, Vault may also ask for a rating with Apple's own prompt, a moment after a backup is saved or Check a Backup opens one, at most once each time the app is opened, and Apple decides whether the prompt shows. Vault keeps no record of asking, so a copy of its files says nothing of it and it's the same in every vault, and the AutoFill extension and the widgets never ask
+- Check a Backup, on iOS and the Mac, in Backups: choose a PDF backup or an auto-backup, or on iOS scan a printed backup's QR codes, and type its password. Vault opens the backup and reads all of it, as a restore would, then says it opens and forgets it. Nothing on the device changes, and it says nothing about what the backup holds. Vault keeps the backup password so it can make backups without asking, so this is how to find out that a backup's password is still remembered, before it's needed. About Backups in Help says how
+
+### Fixed
+
+- The Mac app could crash the first time a counter-based code's row was drawn while the window was being laid out, such as during a resize. Registering the codes' previews to be cleared when Vault locks could make the list draw itself again before the previews were ready. The previews are now made at launch, and registering them redraws nothing, on iOS too
+- On iOS 27.2, in a vault without an App Lock Password, merging a backup could take a tag off an item the backup didn't have. It took the item editing, Import & Override giving it the tag, then a merge giving another item the same tag. A merge now starts from what's saved, staged on its own as Import & Override already was, so a failed merge also leaves nothing to undo
 
 ## [2.2] - 2026-10-21
 
