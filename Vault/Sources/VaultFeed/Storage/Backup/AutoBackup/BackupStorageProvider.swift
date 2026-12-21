@@ -71,4 +71,11 @@ public protocol BackupStorageProvider: Identifiable, Sendable {
     /// Delete a specific backup file.
     /// - Parameter filename: The filename to delete.
     func delete(filename: String) async throws
+
+    /// Deletes a file it wrote while it was set up with `configuration`, from the folder that configuration names,
+    /// whatever it's set up with now, and without changing that.
+    ///
+    /// For a backup whose vault stopped being open while it was written: the providers have been cleared of that
+    /// vault's destination by then, and its vault can't record the file to clean it up later.
+    func delete(filename: String, writtenWith configuration: Data) async throws
 }

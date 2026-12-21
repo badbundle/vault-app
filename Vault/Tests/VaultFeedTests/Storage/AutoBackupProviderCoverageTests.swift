@@ -82,6 +82,23 @@ struct AutoBackupProviderCoverageTests {
         }
     }
 
+    /// A file written to a destination the provider has been cleared of since, as when the vault changed while it was
+    /// written, is deleted from that destination, and the provider is left as it is.
+    @Test
+    func iCloudDriveProvider_deleteWrittenWith_deletesFromThatDestinationWhateverItsSetUpWith() async throws {
+        try await withTemporaryDirectory { folder in
+            let sut = try await Self.provider(backingUpTo: folder)
+            let destination = try #require(await sut.configurationData)
+            try await sut.write(data: Data("backup".utf8), filename: "vault-auto-backup-a.pdf")
+            await sut.clearConfiguration()
+
+            try await sut.delete(filename: "vault-auto-backup-a.pdf", writtenWith: destination)
+
+            #expect(try Self.fileNames(in: folder).isEmpty)
+            #expect(await !sut.isConfigured)
+        }
+    }
+
     #if os(macOS)
     /// The folder the user picked is kept as a bookmark, which a new provider, as after a relaunch, reads back to write
     /// into it. On the Mac it's security-scoped, as the sandbox needs. (iOS only configures with the document picker's

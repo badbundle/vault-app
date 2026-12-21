@@ -94,7 +94,7 @@ struct AutoBackupServiceImplTests {
     }
 
     /// A backup being written when the vault is erased records nothing, and shows nothing, and nothing is backed up
-    /// until the next vault opens.
+    /// until the next vault opens. The file is left, as an erase leaves every backup.
     @Test
     func forgetConfiguration_duringABackup_recordsNothingAndBacksUpNothingUntilTheNextVault() async throws {
         try await withLeakTracking {
@@ -126,6 +126,7 @@ struct AutoBackupServiceImplTests {
 
             #expect(provider.writeCallCount == 1)
             #expect(provider.events.last == "clear")
+            #expect(provider.files.count == 1)
             #expect(logger.exportedToAutoBackupCallCount == 0)
             #expect(storage.saved[0] == .backingUp(providerConfig: "first"))
             #expect(sut.configuration == AutoBackupConfiguration())
@@ -1093,6 +1094,47 @@ extension AutoBackupServiceImplTests {
             #expect(provider.writeCallCount == 1)
             #expect(logger.exportedToAutoBackupCallCount == 0)
             #expect(storage.saved[1] == AutoBackupConfiguration())
+            let filename = try #require(provider.writtenData.first?.filename)
+            #expect(provider.events.last == "delete \(filename) from first")
+            #expect(provider.files.isEmpty)
+        }
+    }
+
+    /// The vault changed while its backup was being written, so the file went into the previous vault's destination,
+    /// and neither vault can record it to clean it up. It's deleted from there, though the providers were cleared of
+    /// that destination meanwhile, rather than kept past the retention with items as they were.
+    @Test
+    func forceBackup_whenTheVaultChangesWhileItIsWritten_deletesTheFileFromWhereItWent() async throws {
+        try await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(
+                first: .backingUp(providerConfig: "first"),
+                second: .backingUp(providerConfig: "second"),
+            )
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try await makeSUT(storage: storage, providers: [provider], dataModel: readyDataModel())
+            let writeStarted = Pending<Void>.signal()
+            let releaseWrite = Pending<Void>.signal()
+            provider.writeHandler = { _, _ in
+                await writeStarted.fulfill()
+                try await releaseWrite.wait()
+            }
+
+            let backup = Task { await sut.forceBackup() }
+            try await writeStarted.wait()
+            storage.open(1)
+            let change = Task { await sut.vaultDidChange() }
+            // Time for the change to clear the providers, as it does before the backup has finished.
+            try await Task.sleep(for: .milliseconds(100))
+            await releaseWrite.fulfill()
+            await backup.value
+            await change.value
+
+            let filename = try #require(provider.writtenData.first?.filename)
+            #expect(provider.events == [
+                "restore first", "write \(filename)", "clear", "delete \(filename) from first", "restore second",
+            ])
+            #expect(provider.files.isEmpty)
+            #expect(storage.saved.map(\.backupFilenames) == [[], []])
         }
     }
 
@@ -1133,7 +1175,9 @@ extension AutoBackupServiceImplTests {
             await backup.value
             await change.value
 
-            #expect(provider.events == ["restore first", "write \(filename)", "clear", "restore second"])
+            #expect(provider.events == [
+                "restore first", "write \(filename)", "clear", "delete \(filename) from first", "restore second",
+            ])
             #expect(sut.configuration == storage.saved[1])
             #expect(statuses == [.idle], "Nothing of the previous vault's backup shows")
             #expect(storage.saved[1].backupFilenames.isEmpty)
@@ -1676,6 +1720,12 @@ final class BackupStorageProviderStub: BackupStorageProvider, Sendable {
         deletedFilenames.append(filename)
         files.removeAll { $0.filename == filename }
         events.append("delete \(filename)")
+    }
+
+    func delete(filename: String, writtenWith configuration: Data) async throws {
+        deletedFilenames.append(filename)
+        files.removeAll { $0.filename == filename }
+        events.append("delete \(filename) from \(String(decoding: configuration, as: UTF8.self))")
     }
 }
 

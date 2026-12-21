@@ -16,7 +16,9 @@ import VaultKeygen
 ///
 /// - The previous vault's destination is cleared as soon as the vault changes, and the next vault's isn't set up until
 ///   anything underway for the previous one has finished or stopped. A backup stops, without writing anything, if the
-///   vault changes while it's underway, and records nothing once it has.
+///   vault changes while it's underway, and records nothing once it has. A file it finished writing as the vault
+///   changed is deleted again, as no vault would ever record it to clean it up, unless the vault was erased, which
+///   leaves every backup where it is (G63).
 /// - It never replaces a file that's there already (`BackupStorageProvider.write(data:filename:)`); it picks another
 ///   name instead.
 /// - Cleaning up only deletes the files this vault's auto-backup wrote (`AutoBackupConfiguration.backupFilenames`),
@@ -66,6 +68,9 @@ public final class AutoBackupServiceImpl: AutoBackupService {
     private var vaultGeneration = 0
     /// Identifies the vault `configuration` was read from (`AutoBackupConfigurationStorage.vaultToken`).
     private var vaultToken: Int
+    /// The `vaultGeneration` an erase ended (`forgetConfiguration()`). The erase leaves that vault's backups where
+    /// they are (G63), even one finished as it ran.
+    private var erasedGeneration: Int?
     /// The `vaultGeneration` the providers are set up for. Until it's the current one, they hold no destination of
     /// the open vault's: nothing is backed up, and their configuration isn't saved into the vault's.
     private var providersGeneration = 0
@@ -149,6 +154,7 @@ public final class AutoBackupServiceImpl: AutoBackupService {
         // Like a change of vault, with none to follow: anything underway stops, and nothing is backed up, or saved,
         // until
         // the next vault opens (`vaultDidChange()`).
+        erasedGeneration = vaultGeneration
         vaultGeneration += 1
         let generation = vaultGeneration
         debounceTask?.cancel()
@@ -402,10 +408,21 @@ public final class AutoBackupServiceImpl: AutoBackupService {
 
             // Write to provider
             setStatus(for: generation, .backingUp(run.with(progress: .init(phase: .saving))))
+            // The destination it's written to, which is this vault's: nothing sets up the providers for another until
+            // this backup has finished.
+            let destination = await provider.configurationData
             let filename = try await writeNewFile(pdfData, to: provider)
             // The vault changed while it was written: the file is the previous vault's, and nothing about it goes into
-            // the configuration of the vault that's open now.
-            guard generation == vaultGeneration else { return }
+            // the configuration of the vault that's open now. Its own vault can't record it either, so nothing would
+            // ever clean it up, and it would outlast the retention, with items deleted since: it's deleted now, from
+            // the destination it went to, which the providers may have been cleared of already. Unless that vault was
+            // erased, which leaves its backups where they are.
+            guard await isStillForTheOpenVault(generation) else {
+                if let destination, generation != erasedGeneration {
+                    try? await provider.delete(filename: filename, writtenWith: destination)
+                }
+                return
+            }
 
             // Update configuration with last backup info
             configuration.lastBackupHash = payloadHash.value.base64EncodedString()
