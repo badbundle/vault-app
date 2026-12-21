@@ -422,9 +422,10 @@ struct AutoBackupServiceImplTests {
             let provider = BackupStorageProviderStub(id: "test")
             let store = VaultStoreStub()
             var exportDescriptions: [String] = []
+            let item = uniqueVaultItem()
             store.exportVaultHandler = { userDescription in
                 exportDescriptions.append(userDescription)
-                return .init(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
+                return .init(userDescription: userDescription, items: [item], tags: [])
             }
             let dataModel = anyVaultDataModel(vaultStore: store)
             try await dataModel.store(backupPassword: anyBackupPassword())
@@ -579,6 +580,42 @@ struct AutoBackupServiceImplTests {
             await second.value
 
             #expect(provider.writeCallCount == 1, "Nothing changed while the first backup ran, so no second backup")
+        }
+    }
+
+    /// The backup holds the vault as it was exported. An edit made while the backup is rendered isn't in it, so it
+    /// mustn't count as backed up.
+    @Test
+    func forceBackup_editedWhileTheBackupIsMade_backsUpTheEditNextTime() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let store = VaultStoreStub()
+            var contents = [uniqueVaultItem()]
+            store.exportVaultHandler = { .init(userDescription: $0, items: contents, tags: []) }
+            let dataModel = try await readyDataModel(vaultStore: store)
+            let sut = try makeSUT(providers: [provider], dataModel: dataModel)
+            await Task.yield()
+            await sut.setEnabled(true)
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+            var edit: Task<Void, any Error>?
+            store.exportVaultHandler = { [weak dataModel] userDescription in
+                let exported = VaultApplicationPayload(userDescription: userDescription, items: contents, tags: [])
+                if userDescription == "Auto-backup", edit == nil {
+                    // Edited once this backup has been exported, while it's rendered.
+                    contents = [uniqueVaultItem()]
+                    edit = Task { @MainActor in
+                        try await dataModel?.insert(item: uniqueVaultItem().makeWritable())
+                    }
+                }
+                return exported
+            }
+
+            await sut.forceBackup()
+            try await edit?.value
+            await sut.triggerBackupIfNeeded()
+
+            #expect(provider.writeCallCount == 2)
         }
     }
 

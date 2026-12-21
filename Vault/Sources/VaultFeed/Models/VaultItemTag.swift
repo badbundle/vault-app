@@ -1,6 +1,7 @@
 import CryptoEngine
 import Foundation
 import FoundationExtensions
+import VaultBackup
 
 public struct VaultItemTag: Identifiable, Sendable, Equatable, Hashable {
     /// Static identifier for this item
@@ -40,13 +41,10 @@ public struct VaultItemTag: Identifiable, Sendable, Equatable, Hashable {
 }
 
 extension VaultItemTag: Digestable {
+    /// Everything a backup holds of the tag, as `VaultBackupTagEncoder` writes it: its colour, as well as its name and
+    /// icon.
     public var digestableData: some Encodable {
-        struct DigestData: Encodable {
-            var id: UUID
-            var name: String
-            var iconName: String
-        }
-        return DigestData(id: id.id, name: name, iconName: iconName)
+        VaultBackupTagEncoder().encode(tag: self)
     }
 }
 
