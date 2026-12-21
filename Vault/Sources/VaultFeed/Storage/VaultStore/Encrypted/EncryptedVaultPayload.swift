@@ -79,13 +79,14 @@ enum EncryptedVaultPayload {
             let contents = try decoder.decode(SalvagedContents.self, from: payload.data)
             let items = contents.items.compactMap(\.value)
             let tags = contents.tags.compactMap(\.value)
-            return Salvaged(
-                state: VaultRecordState(items: items, tags: tags, vault: contents.vault),
-                unreadable: VaultUnreadableRecords(
-                    items: contents.items.count - items.count,
-                    tags: contents.tags.count - tags.count,
-                ),
+            let unreadable = VaultUnreadableRecords(
+                items: contents.items.count - items.count,
+                tags: contents.tags.count - tags.count,
             )
+            var vault = contents.vault
+            // Kept in the vault, so it still shows once a save has written it back without them.
+            vault.openedPartWay = unreadable
+            return Salvaged(state: VaultRecordState(items: items, tags: tags, vault: vault), unreadable: unreadable)
         }
     }
 

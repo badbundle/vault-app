@@ -247,7 +247,7 @@ public final class EncryptedVaultPasswordService: AppLockPasswordService {
     /// that threw after its rename, or a settle, can't leave `mode` behind until the app relaunches. While a turn off
     /// or on is unsettled, or an erase underway, it stays as it was: unlocking settles those.
     private func refreshMode() {
-        guard let state = try? stateFile.read(), !state.isTurningThePasswordOffOrOn, state.transition != .erasing
+        guard let state = try? stateFile.read(), !state.isTurningThePasswordOffOrOn, !state.isErasing
         else { return }
         mode = state.mode
     }

@@ -77,28 +77,38 @@ public final actor VaultStoreSession: VaultStoreDamageReporting {
         return try await operation()
     }
 
-    /// The records the open encrypted vault opened without, or `nil` if it opened in full, none is open, or the copy
-    /// of the vault kept aside with them has been removed since.
+    /// How many records the open encrypted vault opened without, kept in the vault until a change to it is allowed
+    /// (`EncryptedVaultStore.unreadableRecords`), or `nil`. It depends only on the vault, never on the copies set
+    /// aside.
     public var unreadableRecords: VaultUnreadableRecords? {
-        guard case let .unlocked(store) = target, let unreadable = store.unreadableRecords else { return nil }
-        return setAsideCopies?.exist == false ? nil : unreadable
+        get async {
+            guard case let .unlocked(store) = target else { return nil }
+            return await store.unreadableRecords
+        }
     }
 
-    /// Removes the copies set aside before a change that deletes or replaces something they could still hold, so the
-    /// device keeps no memory of it (MANIFESTO C6). If they can't be removed, it throws and the change isn't made.
+    /// Before a change that deletes or replaces something the copies set aside could still hold: removes them, so the
+    /// device keeps no memory of it (MANIFESTO C6), and forgets that the vault opened part way. If they can't be
+    /// removed, it throws and the change isn't made.
     private func removeTheCopiesSetAside(unlessTheVaultIsEmpty: Bool = false) async throws {
-        guard let setAsideCopies, setAsideCopies.exist else { return }
+        let copies = setAsideCopies?.exist == true ? setAsideCopies : nil
+        let partlyOpened = unlockedStore?.store
+        let openedPartWay = await partlyOpened?.unreadableRecords != nil
+        guard copies != nil || openedPartWay else { return }
         if unlessTheVaultIsEmpty {
             let isEmpty = try await withStore { store in
-                let items = try await store.retrieve(query: .init(), searchPassphraseMatcher: nil).items
+                let hasItems = try await store.hasAnyItems
                 let tags = try await store.retrieveTags()
-                return items.isEmpty && tags.isEmpty
+                return !hasItems && tags.isEmpty
             }
             if isEmpty {
                 return
             }
         }
-        try setAsideCopies.removeAll()
+        try copies?.removeAll()
+        if openedPartWay {
+            try await partlyOpened?.forgetItOpenedPartWay()
+        }
     }
 
     public var isLocked: Bool {
@@ -280,8 +290,8 @@ extension VaultStoreSession: VaultStoreEncryptedItemReplacer {
         _ old: EncryptedItem,
         with new: EncryptedItem,
     ) async throws -> Bool {
-        try await removeTheCopiesSetAside()
-        return try await withStore { store in
+        // The same item, encrypted again: it replaces nothing a copy holds.
+        try await withStore { store in
             try await store.replaceEncryptedItem(id: id, old, with: new)
         }
     }
@@ -338,10 +348,17 @@ extension VaultStoreSession: VaultStoreImporter {
 
 extension VaultStoreSession: VaultStoreDeleter {
     public func deleteVault() async throws {
-        try await removeTheCopiesSetAside()
+        // Never refused because the copies can't be removed: the removal is marked first, as for a killphrase, and
+        // the next launch finishes it.
+        let copies = setAsideCopies?.exist == true ? setAsideCopies : nil
+        let isMarked = (try? copies?.markRemoval()) != nil
         try await withStore { store in
             try await store.deleteVault()
         }
+        if let copies, (try? copies.removeAll()) != nil, isMarked {
+            try? copies.unmarkRemoval()
+        }
+        try? await unlockedStore?.store.forgetItOpenedPartWay()
     }
 }
 
@@ -356,11 +373,10 @@ extension VaultStoreSession: VaultStoreKillphraseDeleter {
         let deleted = (try? await withStore(orWhenLocked: false) { store in
             await store.deleteItems(matchingKillphrase: matchingKillphrase, using: matcher)
         }) ?? false
-        if let copies {
-            if deleted {
-                try? copies.removeAll()
-            }
-            if isMarked {
+        if let copies, deleted || isMarked {
+            // A removal that failed stays marked, for the next launch to finish.
+            let isFinished = !deleted || (try? copies.removeAll()) != nil
+            if isMarked, isFinished {
                 try? copies.unmarkRemoval()
             }
         }

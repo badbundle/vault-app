@@ -218,12 +218,13 @@ extension VaultEraser {
 
     private func erase(keepingTheVaultSetAside: Bool) async throws -> PersistedLocalVaultStore {
         while let running = erasing {
-            let store = try await running.task.value
-            // An erase that finds a start again running doesn't take its result, which kept the vault set aside: it
-            // runs in full once that's done.
-            if keepingTheVaultSetAside || !running.keepsTheVaultSetAside {
-                return store
+            // An erase that finds a start again running doesn't take its result, which kept the vault set aside, or
+            // its failure: it runs in full once that's done.
+            let runsInFullAfter = !keepingTheVaultSetAside && running.keepsTheVaultSetAside
+            if !runsInFullAfter {
+                return try await running.task.value
             }
+            _ = try? await running.task.value
             if erasing?.task == running.task {
                 erasing = nil
             }
@@ -247,6 +248,10 @@ extension VaultEraser {
         // An erase that was stopped part way finishes as one, deleting what it meant to, never starting again.
         if keepingTheVaultSetAside, journaled?.transition == .erasing {
             throw VaultEraserError.anEraseIsUnfinished
+        }
+        // What the copy is encrypted with depends on the mode, so starting again needs to read it.
+        if keepingTheVaultSetAside, journaled == nil {
+            throw VaultEraserError.stateUnreadable
         }
         // Starting again that was stopped part way finishes the same way, whoever finishes it.
         let keepsSetAside = keepingTheVaultSetAside || journaled?.transition == .startingAgain
@@ -466,4 +471,6 @@ extension VaultEraser {
 public enum VaultEraserError: Error, Equatable {
     /// An erase was stopped part way: it has to finish, and delete what it meant to, before anything can start again.
     case anEraseIsUnfinished
+    /// The storage state couldn't be read, so it isn't known what the vault file is encrypted with.
+    case stateUnreadable
 }

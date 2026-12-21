@@ -666,7 +666,7 @@ public enum VaultRoot {
 
     /// Starts again with a fresh, empty vault after the vault didn't open, keeping the encrypted file set aside,
     /// still encrypted (`VaultEraser.startAgainKeepingTheVaultSetAside()`). The lock screen offers it once the user
-    /// confirms, and the Backups page lists the copy. Everything else goes as it does for `eraseVault()`.
+    /// confirms. Everything else goes as it does for `eraseVault()`.
     @MainActor
     static func startAgainKeepingTheVaultSetAside() async throws {
         plainVaultStore = try await vaultEraser.startAgainKeepingTheVaultSetAside()

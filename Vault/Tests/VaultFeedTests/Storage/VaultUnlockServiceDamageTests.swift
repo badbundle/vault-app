@@ -228,8 +228,8 @@ extension VaultUnlockServiceTests {
         #expect(try await sut.session.retrieve(query: .init()).items.count == 1)
     }
 
-    /// Opening the same damaged vault again keeps one copy. Once it's saved, the vault opens in full, and the copy
-    /// stays (E9).
+    /// Opening the same damaged vault again keeps one copy. Once it's saved, the vault opens in full, the copy stays,
+    /// and the vault still says it opened without a record, so nothing in it changes until that's allowed (E11).
     @Test
     func unlock_damagedVaultAgainAndAfterSaving_keepsOneCopy() async throws {
         let sut = try makeSUT(vaults: [.init(
@@ -246,7 +246,7 @@ extension VaultUnlockServiceTests {
 
         #expect(try await sut.service.unlock(password: "real") == .unlocked)
 
-        #expect(await sut.session.unreadableRecords == nil)
+        #expect(await sut.session.unreadableRecords == VaultUnreadableRecords(items: 1, tags: 0))
         #expect(try await sut.session.retrieve(query: .init()).items.count == 2)
         #expect(try sut.inMemoryFileSystem().setAsideNames().count == 1)
     }

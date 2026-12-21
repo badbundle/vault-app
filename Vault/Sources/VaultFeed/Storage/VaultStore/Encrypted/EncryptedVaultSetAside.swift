@@ -32,7 +32,7 @@ struct EncryptedVaultSetAside: Sendable {
     @discardableResult
     func keep(_ bytes: Data) throws -> URL {
         let url = directory.appending(path: Self.fileName(for: bytes))
-        if try fileSystem.fileSize(of: url) == bytes.count {
+        if try fileSystem.contents(of: url) == bytes {
             return url
         }
         // A copy cut short by a crash is replaced.
@@ -107,9 +107,10 @@ public struct VaultSetAsideCopies: Sendable {
 
     /// Removes every copy, then the key kept for them.
     func removeAll() throws {
+        // The key first, so a crash never leaves a key with no copy to open.
+        try deviceKeyStore.removeSetAsideDeviceKey()
         try setAside.removeAll()
         try setAside.fileSystem.synchronizeDirectory(at: setAside.directory)
-        try deviceKeyStore.removeSetAsideDeviceKey()
     }
 
     /// Marks a removal, for the next launch to finish if this one doesn't.

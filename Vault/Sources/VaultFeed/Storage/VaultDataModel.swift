@@ -790,7 +790,7 @@ extension VaultDataModel: VaultStoreEncryptedItemReplacer {
         _ old: EncryptedItem,
         with new: EncryptedItem,
     ) async throws -> Bool {
-        try checkKeepingTheCopySetAside()
+        // The same item encrypted again, so it changes nothing the copy holds: never refused.
         guard try await vaultStore.replaceEncryptedItem(id: id, old, with: new) else { return false }
         await invalidateCaches(itemID: id)
         await reloadItems()

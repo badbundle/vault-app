@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The vault as it was is kept, still encrypted, in a copy set aside (`EncryptedVaultSetAside`), because the next
 /// save writes the vault back without them.
-public struct VaultUnreadableRecords: Equatable, Sendable {
+public struct VaultUnreadableRecords: Codable, Equatable, Sendable {
     /// The items that couldn't be read.
     public var items: Int
     /// The tags that couldn't be read.
@@ -22,7 +22,7 @@ public struct VaultUnreadableRecords: Equatable, Sendable {
             .filter { $0.0 > 0 }
             .map { count, one, many in "\(count) \(count == 1 ? one : many)" }
         let what = counts.isEmpty ? "Nothing" : counts.joined(separator: " and ")
-        return "\(what) in this vault couldn't be read. A copy of the vault as it was is kept on this device, still encrypted, and nothing is changed or deleted until you allow it. Restore what's missing from your latest backup."
+        return "\(what) in this vault couldn't be read. Vault set a copy of the vault as it was aside, still encrypted, and changes or deletes nothing in it until you allow it. To restore what's missing from a backup, allow changes first."
     }
 
     /// None: every record was read.

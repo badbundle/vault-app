@@ -36,7 +36,9 @@ extension VaultSetAsideTests {
         #expect(salvaged.unreadable == VaultUnreadableRecords(items: 1, tags: 1))
         #expect(salvaged.state.items == [state.items[0], state.items[2]])
         #expect(salvaged.state.tags == [state.tags[1]])
-        #expect(salvaged.state.vault == state.vault)
+        var vault = state.vault
+        vault.openedPartWay = salvaged.unreadable
+        #expect(salvaged.state.vault == vault)
     }
 
     /// A payload that decodes in full is read as `decode(_:)` reads it, with nothing counted.
@@ -92,6 +94,7 @@ extension VaultSetAsideTests {
         static func make(
             plain: Bool,
             items: [VaultItem] = [uniqueVaultItem(killphrase: "gone")],
+            openedPartWay: VaultUnreadableRecords? = nil,
             withFaults: Bool = false,
         ) async throws -> RemovalHarness {
             let fileSystem = InMemorySlotFileSystem()
@@ -111,15 +114,16 @@ extension VaultSetAsideTests {
                 }
                 target = .plain(store)
             } else {
-                let fixture = try EncryptedVaultFixture(
-                    fileSystem: fileSystem,
-                    state: EncryptedVaultStoreTests.state(items: items),
-                )
+                var state = try EncryptedVaultStoreTests.state(items: items)
+                state.vault.openedPartWay = openedPartWay
+                let fixture = try EncryptedVaultFixture(fileSystem: fileSystem, state: state)
                 target = try await .unlocked(fixture.through(reached).openStore())
                 encrypted = fixture
             }
             let session = VaultStoreSession(target: target, setAsideCopies: copies)
-            let item = try #require(try await session.retrieve(query: .init()).items.first)
+            // Only items shown always are listed: one shown only in search is the one it was made with.
+            let listed = try await session.retrieve(query: .init()).items.first
+            let item = try #require(listed ?? (plain ? nil : items.first))
             return RemovalHarness(
                 fileSystem: fileSystem,
                 deviceKeys: deviceKeys,
@@ -180,7 +184,8 @@ extension VaultSetAsideTests {
     @Test
     func change_whenTheCopiesCantBeRemoved_isntMade() async throws {
         let harness = try await RemovalHarness.make(plain: false, withFaults: true)
-        try #require(harness.faults).inject(.readOnly(fromStep: 1))
+        let copyName = EncryptedVaultSetAside.fileName(for: Data("an older file".utf8))
+        try #require(harness.faults).inject(.failEvery(stepNamed: "remove \(copyName)", fromStep: 1))
 
         await #expect(throws: (any Error).self) {
             try await harness.session.delete(id: harness.item.id)
@@ -189,10 +194,10 @@ extension VaultSetAsideTests {
         #expect(try await harness.session.retrieve(query: .init()).items.count == 1)
     }
 
-    /// A killphrase stopped at any step leaves the vault with what it matched, or the copies removed once the next
-    /// launch finishes what it marked.
-    @Test
-    func killphrase_stoppedAtAnyStep_neverLeavesTheCopiesOnceItsDeleted() async throws {
+    /// A killphrase stopped, or failing, at any step leaves the vault with what it matched, or the copies removed once
+    /// the next launch finishes what it marked.
+    @Test(arguments: [false, true])
+    func killphrase_stoppedAtAnyStep_neverLeavesTheCopiesOnceItsDeleted(failsInstead: Bool) async throws {
         let clean = try await RemovalHarness.make(plain: false, withFaults: true)
         let faults = try #require(clean.faults)
         let before = faults.log.count
@@ -203,7 +208,7 @@ extension VaultSetAsideTests {
         for step in 1 ... stepCount {
             let harness = try await RemovalHarness.make(plain: false, withFaults: true)
             let injector = try #require(harness.faults)
-            injector.inject(.crash(atStep: step))
+            injector.inject(failsInstead ? .fail(atSteps: [step]) : .crash(atStep: step))
 
             _ = await harness.session.deleteItems(matchingKillphrase: "gone", using: testDigester)
             injector.inject(nil)
@@ -216,6 +221,113 @@ extension VaultSetAsideTests {
             let isDeleted = try #require(harness.fixture).savedState().items.isEmpty
             #expect(!isDeleted || harness.fileSystem.setAsideNames().isEmpty, "stopped at step \(step)")
         }
+    }
+}
+
+// MARK: - A vault that opened part way
+
+extension VaultSetAsideTests {
+    static func dataModel(on session: VaultStoreSession) async -> VaultDataModel {
+        let dataModel = VaultDataModel(
+            vaultStore: session,
+            vaultTagStore: session,
+            vaultImporter: session,
+            vaultDeleter: session,
+            vaultKillphraseDeleter: session,
+            vaultOtpAutofillStore: VaultOTPAutofillStoreMock(),
+            backupPasswordStore: BackupPasswordStoreMock(),
+            killphraseKeyStore: StubKillphraseKeyStore(),
+            killphraseRehashService: nil,
+            searchPassphraseKeyStore: StubSearchPassphraseKeyStore(),
+            searchPassphraseRehashService: nil,
+            backupEventLogger: BackupEventLoggerMock(),
+        )
+        await dataModel.reloadData()
+        return dataModel
+    }
+
+    /// What shows of a vault that opened part way after a killphrase: the notice and what it refuses.
+    struct Shown: Equatable {
+        var unreadable: VaultUnreadableRecords?
+        var allowsChanges: Bool
+        var refusesChanges: Bool
+    }
+
+    static func shown(by dataModel: VaultDataModel) async -> Shown {
+        let refuses: Bool
+        do {
+            try dataModel.checkKeepingTheCopySetAside()
+            refuses = false
+        } catch {
+            refuses = true
+        }
+        return Shown(
+            unreadable: dataModel.unreadableRecords,
+            allowsChanges: dataModel.allowsRemovingTheCopySetAside,
+            refusesChanges: refuses,
+        )
+    }
+
+    /// The vault says it opened part way from its own metadata, whether or not the copies are still there, so a
+    /// killphrase that matches leaves the notice, and what it refuses, as one that matches nothing does.
+    @Test
+    func killphrase_matchingOrNot_leavesTheVaultShownTheSame() async throws {
+        let openedPartWay = VaultUnreadableRecords(items: 1, tags: 0)
+        var shown = [Shown]()
+        for phrase in ["gone", "nothing"] {
+            let harness = try await RemovalHarness.make(plain: false, openedPartWay: openedPartWay)
+            let dataModel = await Self.dataModel(on: harness.session)
+            let deleted = await harness.session.deleteItems(matchingKillphrase: phrase, using: testDigester)
+            #expect(deleted == (phrase == "gone"))
+            #expect(harness.fileSystem.setAsideNames().isEmpty == deleted)
+            await dataModel.reloadData()
+            shown.append(await Self.shown(by: dataModel))
+        }
+
+        #expect(shown[0] == shown[1])
+        #expect(shown[0] == Shown(unreadable: openedPartWay, allowsChanges: false, refusesChanges: true))
+    }
+
+    /// Until it's allowed, nothing in a vault that opened part way is changed, deleted or restored over, and the
+    /// copies stay; adding to it, or encrypting an item again, is fine. Once allowed, the first change removes the
+    /// copies and forgets that it opened part way.
+    @Test
+    func dataModel_openedPartWay_refusesChangesUntilAllowed() async throws {
+        let harness = try await RemovalHarness.make(plain: false, openedPartWay: .init(items: 1, tags: 0))
+        let dataModel = await Self.dataModel(on: harness.session)
+        let tagID = try await harness.session.insertTag(item: anyVaultItemTag().makeWritable())
+        let refused: [@MainActor () async throws -> Void] = [
+            { try await dataModel.update(itemID: harness.item.id, data: uniqueVaultItem().makeWritable()) },
+            { try await dataModel.delete(itemID: harness.item.id) },
+            { try await dataModel.update(tagID: tagID, data: anyVaultItemTag().makeWritable()) },
+            { try await dataModel.delete(tagID: tagID) },
+            { try await dataModel.importMerge(payload: anyVaultApplicationPayload()) },
+            { try await dataModel.importOverride(payload: anyVaultApplicationPayload()) },
+            { try await dataModel.deleteVault() },
+        ]
+        for change in refused {
+            await #expect(throws: VaultCopySetAsideError.changesNotAllowedYet) {
+                try await change()
+            }
+        }
+        try await dataModel.insert(item: uniqueVaultItem().makeWritable())
+        #expect(harness.fileSystem.setAsideNames().count == 1)
+
+        dataModel.allowRemovingTheCopySetAside()
+        try await dataModel.delete(itemID: harness.item.id)
+
+        #expect(harness.fileSystem.setAsideNames().isEmpty)
+        #expect(await harness.session.unreadableRecords == nil)
+    }
+
+    /// Restoring over a vault holding only items shown in search still removes the copies: it isn't empty.
+    @Test
+    func override_vaultWithOnlySearchItems_removesTheCopies() async throws {
+        let harness = try await RemovalHarness.make(plain: false, items: [uniqueVaultItem(visibility: .onlySearch)])
+
+        try await harness.session.importAndOverrideVault(payload: anyVaultApplicationPayload())
+
+        #expect(harness.fileSystem.setAsideNames().isEmpty)
     }
 }
 
@@ -318,7 +430,7 @@ extension VaultSetAsideTests {
     ])
     func summary_saysHowManyCouldntBeReadAndThatTheVaultIsKept(records: VaultUnreadableRecords, start: String) {
         #expect(records.summary.hasPrefix(start))
-        #expect(records.summary.contains("kept on this device, still encrypted"))
+        #expect(records.summary.contains("aside, still encrypted"))
     }
 
     @Test(arguments: [
@@ -392,16 +504,24 @@ extension VaultSetAsideTests {
         }
     }
 
-    /// An erase that finds a start again running runs in full once that's done, whichever comes first.
+    /// An erase that finds a start again running, here asked for while it reloads the widgets, waits for it and then
+    /// runs in full.
     @Test
     func erase_whileStartingAgain_runsInFull() async throws {
         try await withTemporaryDirectory { directory in
             let harness = try await VaultEraseHarness.encryptedDevice(in: directory)
-            let eraser = harness.makeEraser()
+            let eraser = SharedMutex<VaultEraser?>(nil)
+            let erasing = SharedMutex<Task<Void, any Error>?>(nil)
+            let made = harness.makeEraser(whileReloadingWidgets: {
+                guard let eraser = eraser.get({ $0 }) else { return }
+                erasing.modify { running in
+                    running = running ?? Task { _ = try await eraser.erase() }
+                }
+            })
+            eraser.modify { $0 = made }
 
-            async let startingAgain: Void = { _ = try await eraser.startAgainKeepingTheVaultSetAside() }()
-            async let erasing: Void = { _ = try await eraser.erase() }()
-            _ = try await (startingAgain, erasing)
+            try await made.startAgainKeepingTheVaultSetAside()
+            try await #require(erasing.get { $0 }).value
 
             #expect(try EncryptedVaultSetAside(directory: directory, fileSystem: LiveSlotFileSystem()).copies().isEmpty)
         }

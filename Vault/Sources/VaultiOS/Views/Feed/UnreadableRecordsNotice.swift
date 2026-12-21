@@ -42,5 +42,5 @@ struct UnreadableRecordsNotice: View {
     }
 
     static let confirmation =
-        "Changing or deleting anything in it removes the copy kept aside, with what couldn't be read. Restore that from a backup first if you can."
+        "Restoring a backup, or changing or deleting anything in this vault, removes the copy set aside, with what couldn't be read in it."
 }

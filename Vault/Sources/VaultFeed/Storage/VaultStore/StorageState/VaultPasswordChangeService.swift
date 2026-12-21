@@ -280,6 +280,14 @@ extension VaultPasswordChangeService {
             guard Self.normalized(current) != Self.normalized(password) else {
                 throw VaultDuressVaultError.matchesAppLockPassword
             }
+            // It replaces the duress vault made before, if any, which a copy set aside could still hold (MANIFESTO
+            // C6), so the copies go first, every time, whether or not there are any.
+            let copies = VaultSetAsideCopies(
+                directory: directory,
+                fileSystem: fileSystem,
+                deviceKeyStore: deviceKeyStore,
+            )
+            try copies.removeAll()
             try await session.whileUnlocked(vault.store, since: vault.lockEpoch) {
                 try await vault.store.makeDuressVault(password: password)
             }

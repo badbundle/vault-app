@@ -313,7 +313,6 @@ extension VaultUnlockService {
                 wrapStamper: wrapStamper,
                 memoryCheck: writeMemoryCheck,
                 accessGuard: accessGuard(openedIn: .password),
-                unreadableRecords: opened.unreadable.isEmpty ? nil : opened.unreadable,
             )
             // The session only switches if it hasn't locked since this attempt began, checked on the session itself,
             // so a lock can't slip in between the check and the switch.
@@ -637,7 +636,6 @@ extension VaultUnlockService {
                     currentMode: currentAccessMode ?? { .deviceKey },
                     allowsWrites: false,
                 ),
-            unreadableRecords: decoded.unreadable.isEmpty ? nil : decoded.unreadable,
         )
         guard await session.switchTo(.unlocked(store), unlessLockedSince: lockEpoch) else {
             throw CancellationError()

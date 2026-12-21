@@ -127,14 +127,14 @@ public struct VaultMacLockView: View {
         } message: {
             // The password step is where a password vault opens; with the password off, the device key opens it.
             Text(state.step == .password
-                ? "This vault stays set aside on this Mac, still encrypted with your App Lock Password. Everything else is erased, the password too, and Vault starts again with a new, empty vault. Then restore your items from your latest backup."
+                ? "This vault is set aside on this Mac, still encrypted with your App Lock Password. Everything else is erased, the password too, and Vault starts again with a new, empty vault. Restore your latest backup into it first: the first change that edits or deletes anything removes the copy set aside."
                 :
-                "This vault stays set aside on this Mac, still encrypted, and so does the key it's encrypted with. Everything else is erased, and Vault starts again with a new, empty vault. Then restore your items from your latest backup.")
+                "This vault is set aside on this Mac, still encrypted, and so is the key it's encrypted with. Everything else is erased, and Vault starts again with a new, empty vault. Restore your latest backup into it first: the first change that edits or deletes anything removes the copy set aside.")
         }
         .alert("Vault couldn't start again", isPresented: $startAgainFailed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Nothing was deleted. Try again, or open Vault again later to finish.")
+            Text("This vault is still kept, set aside or as it was. Try again, or open Vault again later to finish.")
         }
     }
 
