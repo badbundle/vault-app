@@ -169,6 +169,51 @@ struct AppLockServicePasswordTests {
         #expect(!service.isVaultOpen)
     }
 
+    /// With a Require Unlock delay, the device locking while the password is set locks nothing: the vault isn't
+    /// encrypted yet, and the delay counts from before there was a password. So the app locks once it's set, and
+    /// coming back within the delay asks for the password.
+    @Test
+    func setPassword_deviceLocksMeanwhileWithADelay_locksTheAppOnceSet() async throws {
+        let service = FakeAppLockPasswordService()
+        let sut = try makeSUT(isEnabled: true, passwordService: service, delay: .fifteenMinutes)
+        await sut.unlock()
+        try #require(!sut.isLocked)
+        service.whileSettingPassword = { [weak sut] in
+            sut?.deviceWillLock()
+            sut?.scenePhaseDidChange(to: .background)
+        }
+
+        #expect(try await sut.setPassword(Self.password))
+        await sut.vaultLock?.value
+        sut.scenePhaseDidChange(to: .inactive)
+        sut.scenePhaseDidChange(to: .active)
+
+        #expect(sut.isLocked)
+        #expect(!service.isVaultOpen)
+        await sut.automaticUnlock?.value
+        #expect(sut.state == .locked(.init(step: .password)))
+    }
+
+    /// With the lock off, going to the background while the password is set locks nothing either, until it's set,
+    /// which turns the lock on.
+    @Test
+    func setPassword_leavingMeanwhileWithTheLockOff_locksTheAppOnceSet() async throws {
+        let service = FakeAppLockPasswordService()
+        let sut = try makeSUT(isEnabled: false, passwordService: service)
+        try #require(!sut.isLocked)
+        service.whileSettingPassword = { [weak sut] in
+            sut?.scenePhaseDidChange(to: .background)
+        }
+
+        #expect(try await sut.setPassword(Self.password))
+        await sut.vaultLock?.value
+        sut.scenePhaseDidChange(to: .active)
+
+        #expect(sut.isEnabled)
+        #expect(sut.isLocked)
+        #expect(!service.isVaultOpen)
+    }
+
     /// While the password is set, the device locking locks the app and the vault, whatever the delay, so the vault's
     /// keys aren't in memory while the device is locked.
     @Test
@@ -567,6 +612,7 @@ struct AppLockServicePasswordTests {
         #expect(didSet)
         #expect(sut.isPasswordSet)
         #expect(sut.isEnabled)
+        #expect(!sut.isLocked, "Nothing locked it while it was set")
         #expect(didChangeSettings.count == 1)
     }
 
