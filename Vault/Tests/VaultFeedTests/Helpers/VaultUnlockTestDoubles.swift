@@ -162,7 +162,7 @@ final class SpyUnlockWork: VaultUnlockWork {
         return live.openKeyBox(index, in: file, with: key)
     }
 
-    func openBody(of slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> VaultRecordState {
+    func openBody(of slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> EncryptedVaultPayload.Salvaged {
         log.modify { $0.append("open a body") }
         state.modify { $0.bodyLengths.append(slot.bodyLength) }
         do {

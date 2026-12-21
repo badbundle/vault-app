@@ -525,6 +525,8 @@ struct AppLockPasswordFormView: View {
         case .set: setFailureMessage
         case .change: "Something went wrong. The App Lock Password wasn't changed."
         case .turnOff: "Something went wrong. The App Lock Password is still on."
+        case .setDuress where viewModel.isWaitingForChangesToBeAllowed:
+            "Some of this vault couldn't be read. Choose Allow Changes at the top of your vault first. The duress password wasn't set."
         case .setDuress: "Something went wrong. The duress password wasn't set."
         case .turnOnErasing: "Something went wrong. Erasing is still off."
         case .turnOffErasing: "Something went wrong. Erasing is still on."

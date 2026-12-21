@@ -52,7 +52,7 @@ struct EncryptedVaultPayloadTests {
 
         #expect(try EncryptedVaultPayload.decode(payload) == state)
         let vault = try Self.vaultSection(of: payload)
-        #expect(Set(vault.keys) == ["duressSlots", "settings", "keyrings"])
+        #expect(Set(vault.keys) == ["duressSlots", "settings", "keyrings", "openedPartWay"])
         #expect(vault["duressSlots"] as? [Int] == [3, 14, 0])
     }
 
@@ -63,7 +63,7 @@ struct EncryptedVaultPayloadTests {
         let payload = try EncryptedVaultPayload.encode(.empty)
 
         let vault = try Self.vaultSection(of: payload)
-        #expect(Set(vault.keys) == ["duressSlots", "settings", "keyrings"])
+        #expect(Set(vault.keys) == ["duressSlots", "settings", "keyrings", "openedPartWay"])
         #expect(vault["settings"] is [String: Any])
         #expect(vault["keyrings"] is NSNull)
     }

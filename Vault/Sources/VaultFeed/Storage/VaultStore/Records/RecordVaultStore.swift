@@ -7,8 +7,9 @@ struct VaultRecordState: Equatable, Sendable {
     var items: [VaultItemRecord]
     /// Tags in the order they were first stored.
     var tags: [VaultTagRecord]
-    /// About the vault itself, rather than what's in it. Only changing its backup settings or its keyrings changes it:
-    /// deleting all data and override imports keep it.
+    /// About the vault itself, rather than what's in it. Changing its backup settings or its keyrings changes it, and
+    /// so does opening it without some records, which it then records, until that's forgotten
+    /// (`EncryptedVaultStore.forgetItOpenedPartWay()`). Deleting all data and override imports keep it.
     var vault = VaultMetadata()
 
     static let empty = VaultRecordState(items: [], tags: [])
@@ -29,6 +30,10 @@ struct VaultMetadata: Codable, Equatable, Sendable {
     /// (`OpenVaultPhraseKeyrings`), and while the device key opens it, when they're in the keychain. Always written,
     /// `null` when there are none.
     var keyrings: VaultPhraseKeyrings?
+    /// How many records the vault opened without, once it opened without some (`VaultUnreadableRecords`), so a later
+    /// save that writes it back without them doesn't lose that it did. Until the user allows changes, nothing in it is
+    /// changed or deleted. `nil` once it opens in full and a change was allowed. Always written, `null` when `nil`.
+    var openedPartWay: VaultUnreadableRecords?
 
     init(duressSlots: [Int] = [], settings: VaultBackupSettings = .init(), keyrings: VaultPhraseKeyrings? = nil) {
         self.duressSlots = duressSlots
@@ -37,7 +42,7 @@ struct VaultMetadata: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case duressSlots, settings, keyrings
+        case duressSlots, settings, keyrings, openedPartWay
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -45,6 +50,7 @@ struct VaultMetadata: Codable, Equatable, Sendable {
         try container.encode(duressSlots, forKey: .duressSlots)
         try container.encode(settings, forKey: .settings)
         try container.encode(keyrings, forKey: .keyrings)
+        try container.encode(openedPartWay, forKey: .openedPartWay)
     }
 
     init(from decoder: any Decoder) throws {
@@ -52,6 +58,7 @@ struct VaultMetadata: Codable, Equatable, Sendable {
         duressSlots = try container.decodeIfPresent([Int].self, forKey: .duressSlots) ?? []
         settings = try container.decodeIfPresent(VaultBackupSettings.self, forKey: .settings) ?? .init()
         keyrings = try container.decodeIfPresent(VaultPhraseKeyrings.self, forKey: .keyrings)
+        openedPartWay = try container.decodeIfPresent(VaultUnreadableRecords.self, forKey: .openedPartWay)
     }
 }
 

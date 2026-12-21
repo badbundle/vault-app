@@ -12,8 +12,9 @@ protocol VaultUnlockWork: Sendable {
     func passwordKey(for password: String, header: VaultSlotFile.Header) throws -> VaultSlotRootKey
     /// Opens slot `index`'s key box with the password's key, or `nil` if it doesn't open.
     func openKeyBox(_ index: Int, in file: VaultSlotFile, with key: VaultSlotRootKey) -> VaultSlotFile.OpenedSlot?
-    /// Opens the slot's body and decodes the vault in it.
-    func openBody(of slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> VaultRecordState
+    /// Opens the slot's body and decodes the vault in it, leaving out the records that don't decode
+    /// (`EncryptedVaultPayload.decodeSalvaging(_:)`).
+    func openBody(of slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> EncryptedVaultPayload.Salvaged
 }
 
 /// The real steps: Argon2id, AES-GCM and the payload's JSON.
@@ -45,7 +46,7 @@ struct LiveVaultUnlockWork: VaultUnlockWork {
         try? file.openSlot(index, with: key)
     }
 
-    func openBody(of slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> VaultRecordState {
-        try EncryptedVaultPayload.decode(slot: slot, in: file)
+    func openBody(of slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> EncryptedVaultPayload.Salvaged {
+        try EncryptedVaultPayload.decodeSalvaging(slot: slot, in: file)
     }
 }

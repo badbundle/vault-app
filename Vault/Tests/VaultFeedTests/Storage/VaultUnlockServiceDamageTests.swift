@@ -96,7 +96,7 @@ extension VaultUnlockServiceTests {
         )
         sut.attemptClock.advance(by: .seconds(86400))
 
-        await #expect(throws: VaultSlotFileError.bodyDidNotOpen) {
+        await #expect(throws: VaultUnlockError.vaultUnreadable) {
             try await sut.service.unlock(password: "real")
         }
 
@@ -132,9 +132,7 @@ extension VaultUnlockServiceTests {
         let before = try sut.fileSystem.contents(of: sut.file.url)
         sut.attemptStorage.setRecord(count: 4, latestAt: sut.attemptClock.now)
 
-        await #expect(throws: EncryptedVaultStoreError
-            .unsupportedPayloadVersion(EncryptedVaultPayload.currentVersion + 1))
-        {
+        await #expect(throws: VaultUnlockError.vaultFromANewerVersion) {
             try await sut.service.unlock(password: "real")
         }
 
@@ -143,9 +141,10 @@ extension VaultUnlockServiceTests {
         #expect(await sut.session.isLocked)
     }
 
-    /// A body that opens, holding a payload that doesn't decode: not JSON, cut short, missing what every payload has,
-    /// or with one item or tag damaged (E9). Today none of the vault opens, and the file is left as it was.
-    @Test(arguments: UndecodablePayload.allCases)
+    /// A body that opens, holding a payload that doesn't decode even without its damaged records: not JSON, empty, cut
+    /// short, missing what every payload has, or with the vault's own metadata damaged (E9). None of the vault opens,
+    /// and the file is left as it was.
+    @Test(arguments: [UndecodablePayload.notJSON, .empty, .cutShort, .withoutItems, .vaultMetadataDamaged])
     func unlock_payloadThatDoesntDecode_throwsResetsTheCountAndLeavesTheFile(
         payload: UndecodablePayload,
     ) async throws {
@@ -155,13 +154,178 @@ extension VaultUnlockServiceTests {
         let before = try sut.fileSystem.contents(of: sut.file.url)
         sut.attemptStorage.setRecord(count: 4, latestAt: sut.attemptClock.now)
 
-        await #expect(throws: (any Error).self) {
+        await #expect(throws: VaultUnlockError.vaultUnreadable) {
             try await sut.service.unlock(password: "real")
         }
 
         #expect(try sut.attemptStorage.load() == nil)
         #expect(try sut.fileSystem.contents(of: sut.file.url) == before)
         #expect(await sut.session.isLocked)
+        #expect(try sut.inMemoryFileSystem().setAsideNames().isEmpty)
+    }
+
+    /// A payload with an item or a tag damaged opens without it, says how many it couldn't read, and sets the file
+    /// aside first, byte for byte, because the next save writes the vault back without them (E9).
+    @Test(arguments: [UndecodablePayload.oneItemMissingAField, .oneTagMissingAField])
+    func unlock_payloadWithARecordDamaged_opensWhatDecodesAndSetsTheFileAside(
+        payload: UndecodablePayload,
+    ) async throws {
+        let sut = try makeSUT(vaults: [
+            .init(password: "real", slot: realSlot, items: [], payload: payload.make()),
+        ])
+        let before = try #require(try sut.fileSystem.contents(of: sut.file.url))
+
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+
+        let unreadable = try #require(await sut.session.unreadableRecords)
+        let isItem = payload == .oneItemMissingAField
+        #expect(unreadable == VaultUnreadableRecords(items: isItem ? 1 : 0, tags: isItem ? 0 : 1))
+        #expect(try await sut.session.retrieve(query: .init()).items.count == (isItem ? 1 : 2))
+        let names = try sut.inMemoryFileSystem().setAsideNames()
+        #expect(names == [EncryptedVaultSetAside.fileName(for: before)])
+        let copy = EncryptedVaultFixture.inMemoryDirectory.appending(path: names[0])
+        #expect(try sut.fileSystem.contents(of: copy) == before)
+        #expect(try sut.fileSystem.contents(of: sut.file.url) == before)
+    }
+
+    /// A vault that opened without some records can be added to, but nothing in it is changed or deleted, which would
+    /// remove the copy of it kept aside, until the user allows it (E11).
+    @Test
+    @MainActor
+    func dataModel_vaultOpenedPartWay_changesNothingUntilAllowed() async throws {
+        let sut = try makeSUT(vaults: [
+            .init(password: "real", slot: realSlot, items: [], payload: UndecodablePayload.oneItemMissingAField.make()),
+        ])
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+        let dataModel = VaultDataModel(
+            vaultStore: sut.session,
+            vaultTagStore: sut.session,
+            vaultImporter: sut.session,
+            vaultDeleter: sut.session,
+            vaultKillphraseDeleter: sut.session,
+            vaultOtpAutofillStore: VaultOTPAutofillStoreMock(),
+            backupPasswordStore: BackupPasswordStoreMock(),
+            killphraseKeyStore: StubKillphraseKeyStore(),
+            killphraseRehashService: nil,
+            searchPassphraseKeyStore: StubSearchPassphraseKeyStore(),
+            searchPassphraseRehashService: nil,
+            backupEventLogger: BackupEventLoggerMock(),
+        )
+        await dataModel.reloadData()
+        let item = try #require(dataModel.items.first)
+        #expect(dataModel.unreadableRecords != nil)
+
+        await #expect(throws: VaultCopySetAsideError.changesNotAllowedYet) {
+            try await dataModel.delete(itemID: item.id)
+        }
+        await #expect(throws: VaultCopySetAsideError.changesNotAllowedYet) {
+            try await dataModel.deleteVault()
+        }
+        try await dataModel.insert(item: uniqueVaultItem().makeWritable())
+
+        await dataModel.allowRemovingTheCopySetAside()
+        try await dataModel.delete(itemID: item.id)
+        #expect(try await sut.session.retrieve(query: .init()).items.count == 1)
+    }
+
+    /// A damaged vault says it opened part way from its own metadata, through a lock and the next unlock, so a
+    /// killphrase that matches leaves the notice, and what it refuses, as one that matches nothing does (C2, E11).
+    /// Only the deletion, and the copy it removes, differ.
+    @Test
+    @MainActor
+    func killphrase_onAVaultThatOpenedPartWay_leavesItShownTheSameOnceItsOpenAgain() async throws {
+        var shown = [String: [VaultSetAsideTests.Shown]]()
+        for phrase in ["gone", "nothing"] {
+            let state = try EncryptedVaultStoreTests.state(items: [
+                uniqueVaultItem(killphrase: "gone"),
+                uniqueVaultItem(),
+            ])
+            let data = try UndecodablePayload.editing(EncryptedVaultPayload.encode(state).data) { json in
+                var items = json["items"] as? [[String: Any]] ?? []
+                items[1]["createdDate"] = nil
+                json["items"] = items
+            }
+            let sut = try makeSUT(
+                vaults: [.init(
+                    password: "real",
+                    slot: realSlot,
+                    items: [],
+                    payload: VaultSlotPayload(version: EncryptedVaultPayload.currentVersion, data: data),
+                )],
+                removesCopiesSetAside: true,
+            )
+            #expect(try await sut.service.unlock(password: "real") == .unlocked)
+            let dataModel = await VaultSetAsideTests.dataModel(on: sut.session)
+            let opened = await VaultSetAsideTests.shown(by: dataModel)
+
+            let deleted = await sut.session.deleteItems(matchingKillphrase: phrase, using: testDigester)
+            await sut.service.lock()
+            await dataModel.purgeVaultContents()
+            #expect(try await sut.service.unlock(password: "real") == .unlocked)
+            await dataModel.reloadData()
+
+            #expect(deleted == (phrase == "gone"))
+            #expect(try sut.inMemoryFileSystem().setAsideNames().isEmpty == deleted)
+            shown[phrase] = await [opened, VaultSetAsideTests.shown(by: dataModel)]
+        }
+
+        let expected = VaultSetAsideTests.Shown(
+            unreadable: VaultUnreadableRecords(items: 1, tags: 0),
+            allowsChanges: false,
+            refusesChanges: true,
+        )
+        #expect(shown["gone"] == [expected, expected])
+        #expect(shown["nothing"] == [expected, expected])
+    }
+
+    /// Opening the same damaged vault again keeps one copy. Once it's saved, the vault opens in full, the copy stays,
+    /// and the vault still says it opened without a record, so nothing in it changes until that's allowed (E11).
+    @Test
+    func unlock_damagedVaultAgainAndAfterSaving_keepsOneCopy() async throws {
+        let sut = try makeSUT(vaults: [.init(
+            password: "real",
+            slot: realSlot,
+            items: [],
+            payload: UndecodablePayload.oneItemMissingAField.make(),
+        )])
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+        await sut.service.lock()
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+        try await sut.session.insert(item: uniqueVaultItem().makeWritable())
+        await sut.service.lock()
+
+        #expect(try await sut.service.unlock(password: "real") == .unlocked)
+
+        #expect(await sut.session.unreadableRecords == VaultUnreadableRecords(items: 1, tags: 0))
+        #expect(try await sut.session.retrieve(query: .init()).items.count == 2)
+        #expect(try sut.inMemoryFileSystem().setAsideNames().count == 1)
+    }
+
+    /// If the file can't be set aside, as on a full disk, the vault doesn't open, so nothing can save over what it
+    /// couldn't read (E9).
+    @Test
+    func unlock_damagedVaultThatCantBeSetAside_throwsAndOpensNothing() async throws {
+        let base = InMemorySlotFileSystem()
+        let fileSystem = FaultInjectingSlotFileSystem(wrapping: base)
+        let sut = try makeSUT(
+            vaults: [.init(
+                password: "real",
+                slot: realSlot,
+                items: [],
+                payload: UndecodablePayload.oneItemMissingAField.make(),
+            )],
+            fileSystem: fileSystem,
+        )
+        let before = try base.contents(of: sut.file.url)
+        fileSystem.inject(.diskFull(fromStep: 1))
+
+        await #expect(throws: VaultUnlockError.vaultCouldntBeSetAside) {
+            try await sut.service.unlock(password: "real")
+        }
+
+        #expect(await sut.session.isLocked)
+        #expect(try base.contents(of: sut.file.url) == before)
+        #expect(base.setAsideNames().isEmpty)
     }
 
     /// While the device is locked, the file, which has complete protection, can't be read: nothing is counted or
@@ -218,6 +382,8 @@ extension VaultUnlockServiceTests {
         case empty
         case cutShort
         case withoutItems
+        /// The vault's own metadata, with its killphrase keys and duress slots, doesn't decode.
+        case vaultMetadataDamaged
         case oneItemMissingAField
         case oneTagMissingAField
 
@@ -236,6 +402,8 @@ extension VaultUnlockServiceTests {
                 return VaultSlotPayload(version: version, data: valid.prefix(valid.count / 2))
             case .withoutItems:
                 return try VaultSlotPayload(version: version, data: Self.editing(valid) { $0["items"] = nil })
+            case .vaultMetadataDamaged:
+                return try VaultSlotPayload(version: version, data: Self.editing(valid) { $0["vault"] = "damaged" })
             case .oneItemMissingAField:
                 return try VaultSlotPayload(version: version, data: Self.editing(valid) { json in
                     var items = json["items"] as? [[String: Any]] ?? []
@@ -273,6 +441,10 @@ extension VaultUnlockServiceTests.SUT {
     func damageFile(region: SlotFileRegion) throws -> Data? {
         let contents = try VaultSlotFile(bytes: #require(try fileSystem.contents(of: file.url)))
         return try damageFile(region.flipped(in: contents))
+    }
+
+    func inMemoryFileSystem() throws -> InMemorySlotFileSystem {
+        try #require(fileSystem as? InMemorySlotFileSystem)
     }
 
     @discardableResult

@@ -210,9 +210,13 @@ public enum VaultRoot {
     /// written if the app converts it meanwhile.
     @MainActor
     public static let vaultStore: VaultStoreSession = {
-        guard let plainVaultStore else { return .init(target: .locked) }
-        guard isAppExtension else { return .init(target: .plain(plainVaultStore)) }
-        return .init(target: .plain(GuardedPlainVaultStore(store: plainVaultStore, directory: vaultStorageDirectory)))
+        let copies = VaultSetAsideCopies(directory: vaultStorageDirectory)
+        guard let plainVaultStore else { return .init(target: .locked, setAsideCopies: copies) }
+        guard isAppExtension else { return .init(target: .plain(plainVaultStore), setAsideCopies: copies) }
+        return .init(
+            target: .plain(GuardedPlainVaultStore(store: plainVaultStore, directory: vaultStorageDirectory)),
+            setAsideCopies: copies,
+        )
     }()
 
     /// The plain store's backup password, in the keychain.
@@ -656,6 +660,18 @@ public enum VaultRoot {
         plainVaultStoreOpenedNormally = true
         vaultPasswordService?.vaultWasErased()
         // Whether the erase started at the lock screen or not, there's no password now.
+        appLockService.vaultWasErased()
+        await vaultDataModel.resetAfterErase()
+    }
+
+    /// Starts again with a fresh, empty vault after the vault didn't open, keeping the encrypted file set aside,
+    /// still encrypted (`VaultEraser.startAgainKeepingTheVaultSetAside()`). The lock screen offers it once the user
+    /// confirms. Everything else goes as it does for `eraseVault()`.
+    @MainActor
+    static func startAgainKeepingTheVaultSetAside() async throws {
+        plainVaultStore = try await vaultEraser.startAgainKeepingTheVaultSetAside()
+        plainVaultStoreOpenedNormally = true
+        vaultPasswordService?.vaultWasErased()
         appLockService.vaultWasErased()
         await vaultDataModel.resetAfterErase()
     }

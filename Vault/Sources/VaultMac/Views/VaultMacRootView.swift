@@ -31,6 +31,7 @@ struct VaultMacRootView: View {
                     state: locked,
                     unlock: { await appLock.unlock() },
                     unlockWithPassword: { await appLock.unlock(password: $0) },
+                    startAgain: { try await VaultMacRoot.startAgainKeepingTheVaultSetAside() },
                 )
             } else {
                 VaultMacMainView(

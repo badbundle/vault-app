@@ -91,6 +91,7 @@ struct AppLockShieldView: View {
                     onOpened: doorDidOpen,
                     unlock: { await appLock.unlock() },
                     unlockWithPassword: { await appLock.unlock(password: $0) },
+                    startAgain: { try await VaultRoot.startAgainKeepingTheVaultSetAside() },
                 )
             } else {
                 switch shownCover {

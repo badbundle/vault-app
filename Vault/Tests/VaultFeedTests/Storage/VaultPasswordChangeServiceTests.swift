@@ -629,6 +629,77 @@ extension VaultPasswordChangeServiceTests {
         #expect(sut.clock.sleeps.last == start.advanced(by: Self.deadline))
     }
 
+    /// The copies set aside, and the key kept for them, go first, every time, whether or not there are any: they could
+    /// still hold the duress vault this replaces (MANIFESTO C6).
+    @Test(arguments: [(false, false), (true, false), (false, true), (true, true)])
+    func makeDuressVault_removesTheCopiesSetAsideAndTheirKey(copy: Bool, key: Bool) async throws {
+        let sut = try await makeSUT()
+        if copy {
+            try EncryptedVaultSetAside(directory: sut.directory, fileSystem: sut.base).keep(Data("older".utf8))
+        }
+        if key {
+            try sut.deviceKeyStore.keepDeviceKeyForSetAsideCopies(SymmetricKey(size: .bits256))
+        }
+
+        #expect(try await sut.service.makeDuressVault(current: "real", password: "new") == .changed)
+
+        #expect(sut.base.setAsideNames().isEmpty)
+        #expect(sut.deviceKeyStore.setAsideKey == nil)
+        #expect(try sut.slots(openedBy: "new") == [Self.realDuressSlots[0]])
+    }
+
+    /// If the copies set aside can't be removed, no duress vault is made.
+    @Test
+    func makeDuressVault_whenTheCopiesCantBeRemoved_makesNothing() async throws {
+        let sut = try await makeSUT()
+        let bytes = Data("older".utf8)
+        try EncryptedVaultSetAside(directory: sut.directory, fileSystem: sut.base).keep(bytes)
+        let before = try sut.bytes()
+        sut.fileSystem.inject(.failEvery(
+            stepNamed: "remove \(EncryptedVaultSetAside.fileName(for: bytes))",
+            fromStep: 1,
+        ))
+
+        await #expect(throws: (any Error).self) {
+            try await sut.service.makeDuressVault(current: "real", password: "new")
+        }
+
+        sut.fileSystem.inject(nil)
+        #expect(try sut.bytes() == before)
+        #expect(try sut.slots(openedBy: "new").isEmpty)
+        #expect(sut.base.setAsideNames().count == 1)
+    }
+
+    /// From a vault that opened part way, it's refused until the user allows changes to it, which last until the
+    /// vault locks. Once allowed, the copies set aside go, and the vault no longer says it opened part way.
+    @Test
+    func makeDuressVault_openedPartWay_isRefusedUntilChangesAreAllowed() async throws {
+        let sut = try await makeSUT(openedPartWay: VaultUnreadableRecords(items: 1, tags: 0))
+        try EncryptedVaultSetAside(directory: sut.directory, fileSystem: sut.base).keep(Data("older".utf8))
+        let before = try sut.bytes()
+
+        await #expect(throws: VaultDuressVaultError.changesNotAllowedYet) {
+            try await sut.service.makeDuressVault(current: "real", password: "new")
+        }
+        await sut.session.allowRemovingTheCopySetAside()
+        await sut.unlockService.lock()
+        #expect(try await sut.unlockService.unlock(password: "real") == .unlocked)
+        await #expect(throws: VaultDuressVaultError.changesNotAllowedYet) {
+            try await sut.service.makeDuressVault(current: "real", password: "new")
+        }
+
+        #expect(try sut.bytes() == before)
+        #expect(sut.base.setAsideNames().count == 1)
+
+        await sut.session.allowRemovingTheCopySetAside()
+        #expect(try await sut.service.makeDuressVault(current: "real", password: "new") == .changed)
+
+        #expect(sut.base.setAsideNames().isEmpty)
+        #expect(try sut.slots(openedBy: "new") == [Self.realDuressSlots[0]])
+        #expect(try sut.savedState(inSlot: Self.realSlot, with: sut.passwordKey("real")).vault.openedPartWay == nil)
+        #expect(await sut.session.unreadableRecords == nil)
+    }
+
     /// Another vault's password is as wrong as any other, as for changing the password, so this never shows another
     /// vault is there.
     @Test(arguments: ["wrong", "duress"])
@@ -1597,12 +1668,14 @@ extension VaultPasswordChangeServiceTests {
     ///   - keyringsInTheKeychain: Whether the real vault was made before vaults kept their own keyrings: it has none
     ///     in its payload, or in the keychain's keyrings for while the password is off, and `realKeyrings` are this
     ///     device's own, in the keychain.
+    ///   - openedPartWay: What the real vault says it opened without, if it opened part way.
     private static func makeSUT(
         mode: VaultStorageState.Mode = .password,
         password: String = "real",
         openedWith: String? = nil,
         deviceKey: SymmetricKey? = nil,
         keyringsInTheKeychain: Bool = false,
+        openedPartWay: VaultUnreadableRecords? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         backgroundTime: (FaultInjectingSlotFileSystem) -> VaultBackgroundTime = { _ in .none },
     ) async throws -> SUT {
@@ -1618,6 +1691,7 @@ extension VaultPasswordChangeServiceTests {
         var realState = try EncryptedVaultStoreTests.state(items: [realItem])
         realState.vault.duressSlots = realDuressSlots
         realState.vault.keyrings = keyringsInTheKeychain ? nil : realKeyrings
+        realState.vault.openedPartWay = openedPartWay
         var duressState = try EncryptedVaultStoreTests.state(items: [uniqueVaultItem()])
         duressState.vault.duressSlots = duressDuressSlots
         duressState.vault.keyrings = .random()
@@ -1746,6 +1820,7 @@ extension VaultPasswordChangeServiceTests {
         openedWith: String? = nil,
         deviceKey: SymmetricKey? = nil,
         keyringsInTheKeychain: Bool = false,
+        openedPartWay: VaultUnreadableRecords? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         backgroundTime: (FaultInjectingSlotFileSystem) -> VaultBackgroundTime = { _ in .none },
     ) async throws -> SUT {
@@ -1755,6 +1830,7 @@ extension VaultPasswordChangeServiceTests {
             openedWith: openedWith,
             deviceKey: deviceKey,
             keyringsInTheKeychain: keyringsInTheKeychain,
+            openedPartWay: openedPartWay,
             now: now,
             backgroundTime: backgroundTime,
         )

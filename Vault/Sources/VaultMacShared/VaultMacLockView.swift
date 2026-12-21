@@ -12,6 +12,10 @@ public struct VaultMacLockView: View {
     var state: AppLockedState
     var unlock: () async -> Void
     var unlockWithPassword: (String) async -> Void
+    /// Starts again with a fresh vault, keeping the one that didn't open set aside, still encrypted. Offered only once
+    /// a password has opened a vault that couldn't be read, and only after the user confirms. `nil` where it can't be
+    /// done, such as in AutoFill.
+    var startAgain: (() async throws -> Void)?
     /// What the wait after wrong passwords counts down with: the app lock's clock.
     var clock: any AppLockClock
 
@@ -19,15 +23,20 @@ public struct VaultMacLockView: View {
         state: AppLockedState,
         unlock: @escaping () async -> Void,
         unlockWithPassword: @escaping (String) async -> Void,
+        startAgain: (() async throws -> Void)? = nil,
         clock: any AppLockClock = ContinuousClock(),
     ) {
         self.state = state
         self.unlock = unlock
         self.unlockWithPassword = unlockWithPassword
+        self.startAgain = startAgain
         self.clock = clock
     }
 
     @State private var password = ""
+    @State private var isConfirmingStartAgain = false
+    @State private var isStartingAgain = false
+    @State private var startAgainFailed = false
     @FocusState private var isPasswordFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -51,6 +60,9 @@ public struct VaultMacLockView: View {
                 actions(isWaiting: passwordWait != nil)
             }
             .frame(width: 280)
+            if startAgain != nil, state.failure == .vaultUnreadable {
+                startAgainButton
+            }
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,6 +114,41 @@ public struct VaultMacLockView: View {
         }
     }
 
+    private var startAgainButton: some View {
+        Button("Start Again, Keeping This Vault Aside…", role: .destructive) {
+            isConfirmingStartAgain = true
+        }
+        .disabled(state.isInProgress || isStartingAgain)
+        .accessibilityIdentifier("app-lock.start-again")
+        .confirmationDialog("Start again with a new vault?", isPresented: $isConfirmingStartAgain) {
+            Button("Start Again", role: .destructive) {
+                Task { await startAgainKeepingTheVaultAside() }
+            }
+        } message: {
+            // The password step is where a password vault opens; with the password off, the device key opens it.
+            Text(state.step == .password
+                ? "This vault is set aside on this Mac, still encrypted with your App Lock Password. Everything else is erased, the password too, and Vault starts again with a new, empty vault. Restore your latest backup into it first: the first change that edits or deletes anything removes the copy set aside."
+                :
+                "This vault is set aside on this Mac, still encrypted, and so is the key it's encrypted with. Everything else is erased, and Vault starts again with a new, empty vault. Restore your latest backup into it first: the first change that edits or deletes anything removes the copy set aside.")
+        }
+        .alert("Vault couldn't start again", isPresented: $startAgainFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("This vault is still kept, set aside or as it was. Try again, or open Vault again later to finish.")
+        }
+    }
+
+    private func startAgainKeepingTheVaultAside() async {
+        guard let startAgain, !isStartingAgain else { return }
+        isStartingAgain = true
+        defer { isStartingAgain = false }
+        do {
+            try await startAgain()
+        } catch {
+            startAgainFailed = true
+        }
+    }
+
     private func submitPassword() {
         guard state.step == .password, password.isNotEmpty, !state.isInProgress, passwordWait == nil else { return }
         let entered = password
@@ -138,6 +185,15 @@ public struct VaultMacLockView: View {
         case .needsTheApp:
             // Only AutoFill says this.
             return "Open Vault to enter your App Lock Password."
+        case .vaultUnreadable:
+            // Only a password that opened a vault gets here, so it says nothing a wrong one wouldn't have shown.
+            return startAgain == nil
+                ? "This vault is damaged and couldn't be opened. Nothing was deleted. Open Vault to see what to do."
+                : "This vault is damaged and couldn't be opened. Nothing was deleted. Start again with it set aside, then restore a backup."
+        case .vaultFromANewerVersion:
+            return "This vault was saved by a newer version of Vault. Update Vault to open it. Nothing was changed."
+        case .vaultCouldntKeepACopy:
+            return "Vault couldn't make room to keep a copy of this vault before opening it. Nothing was changed. Free up some space, then try again."
         }
     }
 
@@ -149,12 +205,16 @@ public struct VaultMacLockView: View {
         case .unavailable: "app-lock.message.unavailable"
         case .wrongPassword: "app-lock.message.wrong-password"
         case .needsTheApp: "app-lock.message.needs-the-app"
+        case .vaultUnreadable: "app-lock.message.vault-unreadable"
+        case .vaultFromANewerVersion: "app-lock.message.vault-from-a-newer-version"
+        case .vaultCouldntKeepACopy: "app-lock.message.vault-couldnt-keep-a-copy"
         }
     }
 
     private var isShowingProblem: Bool {
         switch state.failure {
-        case .failed, .unavailable, .wrongPassword: true
+        case .failed, .unavailable, .wrongPassword, .vaultUnreadable, .vaultFromANewerVersion,
+             .vaultCouldntKeepACopy: true
         case .none, .cancelled, .needsTheApp: false
         }
     }

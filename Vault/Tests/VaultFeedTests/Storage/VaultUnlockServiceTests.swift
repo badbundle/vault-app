@@ -117,7 +117,7 @@ extension VaultUnlockServiceTests {
         try await sut.damageBody(ofSlot: realSlot)
         let start = sut.clock.now
 
-        await #expect(throws: VaultSlotFileError.bodyDidNotOpen) {
+        await #expect(throws: VaultUnlockError.vaultUnreadable) {
             try await sut.service.unlock(password: "real")
         }
 
@@ -901,6 +901,9 @@ extension VaultUnlockServiceTests {
     }
 
     /// A file with the given vaults and every other slot random, and a service to unlock it, starting locked.
+    ///
+    /// - Parameter removesCopiesSetAside: Whether the session removes the copies set aside before a change that
+    ///   deletes or replaces something, as the app's does, with a device key store of its own.
     func makeSUT(
         vaults: [TestVault],
         kdfParameters: Argon2idParameters = EncryptedVaultFixture.kdfParameters,
@@ -911,6 +914,7 @@ extension VaultUnlockServiceTests {
         purge: @escaping @Sendable (VaultStoreSession) async -> Void = { _ in },
         backgroundTime: VaultBackgroundTime = .none,
         attemptLog: SharedMutex<[String]> = SharedMutex([String]()),
+        removesCopiesSetAside: Bool = false,
     ) throws -> SUT {
         var contents = try VaultSlotFile(kdfParameters: kdfParameters)
         for vault in vaults {
@@ -926,7 +930,12 @@ extension VaultUnlockServiceTests {
         let file = EncryptedVaultFile(directory: EncryptedVaultFixture.inMemoryDirectory, fileSystem: fileSystem)
         try fileSystem.createFile(at: file.url, contents: contents.bytes)
 
-        let session = VaultStoreSession(target: .locked)
+        let copies = VaultSetAsideCopies(
+            directory: EncryptedVaultFixture.inMemoryDirectory,
+            fileSystem: fileSystem,
+            deviceKeyStore: InMemoryDeviceKeyStore(),
+        )
+        let session = VaultStoreSession(target: .locked, setAsideCopies: removesCopiesSetAside ? copies : nil)
         let clock = ManualUnlockClock()
         let log = attemptLog
         let attemptStorage = LoggingAttemptStorage(log: log)

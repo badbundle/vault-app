@@ -20,6 +20,9 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
         /// Every step with this name, from that step on, throws: a write that keeps failing, however often it's
         /// tried.
         case failEvery(stepNamed: String, fromStep: Int)
+        /// The first step with each of these names throws, and everything else works, including the same step tried
+        /// again.
+        case failTheFirst(stepsNamed: Set<String>)
 
         /// The disk is full from that step on: every step that needs space, creating, flushing or renaming a file,
         /// throws `ENOSPC`. Reading and removing still work, as they do on a full APFS volume.
@@ -39,6 +42,8 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
         var log = [String]()
         var fault: Fault?
         var stepsSinceInjecting = 0
+        /// How often each step has been taken since the fault was injected.
+        var timesTaken = [String: Int]()
         /// What a failing step throws instead of `InjectedFault`, such as `EIO` for storage that's failing.
         var errorCode: POSIXErrorCode?
     }
@@ -66,6 +71,7 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
         state.modify { state in
             state.fault = fault
             state.stepsSinceInjecting = 0
+            state.timesTaken = [:]
             state.errorCode = errorCode
         }
     }
@@ -141,10 +147,11 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
     /// Other test doubles call it too, so what they do counts as a step that can fail or crash, in order with the
     /// file system's own.
     func step(_ name: String) throws {
-        let (number, fault, errorCode) = state.modify { state in
+        let (number, times, fault, errorCode) = state.modify { state in
             state.log.append(name)
             state.stepsSinceInjecting += 1
-            return (state.stepsSinceInjecting, state.fault, state.errorCode)
+            state.timesTaken[name, default: 0] += 1
+            return (state.stepsSinceInjecting, state.timesTaken[name, default: 0], state.fault, state.errorCode)
         }
         sharedLog?.modify { $0.append(name) }
         let failure: any Error = errorCode.map { POSIXError($0) } ?? InjectedFault()
@@ -156,6 +163,8 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
         case let .failThenCrash(failAtStep, crashAtStep) where number == failAtStep || number >= crashAtStep:
             throw failure
         case let .failEvery(stepName, fromStep) where name == stepName && number >= fromStep:
+            throw failure
+        case let .failTheFirst(stepNames) where stepNames.contains(name) && times == 1:
             throw failure
         case let .diskFull(fromStep) where number >= fromStep && Self.needsSpace(name):
             throw POSIXError(.ENOSPC)

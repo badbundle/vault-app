@@ -252,7 +252,7 @@ public final class AppLockService {
                 do {
                     try await passwordService.openVaultWithoutPassword()
                 } catch {
-                    return .failed(.failed)
+                    return .failed(.forOpening(error))
                 }
             }
             return .passed
@@ -275,7 +275,7 @@ public final class AppLockService {
                 case .onlyAtTheLockScreen: .failed(.needsTheApp)
                 }
             } catch {
-                return .failed(.failed)
+                return .failed(.forOpening(error))
             }
         }
         // Unlocking can find the password was turned off, if the app stopped before it could record that.

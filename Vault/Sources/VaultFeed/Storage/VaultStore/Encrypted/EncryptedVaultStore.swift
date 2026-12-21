@@ -360,6 +360,23 @@ extension EncryptedVaultStore {
         }
     }
 
+    /// How many records the vault opened without, the first time it opened without some, or `nil` if it never did or
+    /// a change has been allowed since (`VaultMetadata.openedPartWay`). It's kept in the vault, so saves don't lose it.
+    public var unreadableRecords: VaultUnreadableRecords? {
+        get async {
+            await records.state.vault.openedPartWay
+        }
+    }
+
+    /// Forgets that the vault opened without some records, once the user has allowed a change to it.
+    func forgetItOpenedPartWay() async throws {
+        guard await unreadableRecords != nil else { return }
+        try checkWrite()
+        try await records.change { state in
+            state.vault.openedPartWay = nil
+        }
+    }
+
     /// Changes this vault's backup settings, and saves them to its slot like any other change: if another writer
     /// saved first, the change is made again on top of what it saved.
     ///

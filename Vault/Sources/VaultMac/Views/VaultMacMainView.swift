@@ -6,6 +6,7 @@ import VaultSettings
 /// The main window, once Vault is unlocked: the sidebar, the list of items with their live codes, and the open item's
 /// page, as Apple's Passwords app lays out the Mac's (docs/mac-app.md, decision 6).
 struct VaultMacMainView: View {
+    @State private var isConfirmingChangesToADamagedVault = false
     @State private var feed: VaultMacFeedModel
     var localSettings: LocalSettings
     var authentication: DeviceAuthenticationService
@@ -203,6 +204,43 @@ struct VaultMacMainView: View {
             .tag(item.id)
         }
         .vaultMacItemRowHeight()
+        .safeAreaInset(edge: .top) {
+            if let unreadable = dataModel.unreadableRecords {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label {
+                        Text(unreadable.summary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    if !dataModel.allowsRemovingTheCopySetAside {
+                        Button("Allow Changes…") {
+                            isConfirmingChangesToADamagedVault = true
+                        }
+                        .accessibilityIdentifier("feed.unreadable-records.allow-changes")
+                    }
+                }
+                .confirmationDialog(
+                    "Allow changes to this vault?",
+                    isPresented: $isConfirmingChangesToADamagedVault,
+                ) {
+                    Button("Allow Changes", role: .destructive) {
+                        Task { await dataModel.allowRemovingTheCopySetAside() }
+                    }
+                } message: {
+                    Text(
+                        "Restoring a backup, or changing or deleting anything in this vault, removes the copy set aside, with what couldn't be read in it.",
+                    )
+                }
+                .font(.callout)
+                .padding(10)
+                .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
+                .padding(8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("feed.unreadable-records")
+            }
+        }
         .overlay {
             if dataModel.items.isEmpty {
                 VaultMacEmptyItemsView(isSearching: dataModel.isSearching, offersNewItems: dataModel.looksEmpty) {
