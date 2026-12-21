@@ -927,9 +927,9 @@ starts the lock in a task, as it already does for the purge.
   lock.
 - **A lock during a conversion** finds the plain store, which the app lock only hides, and the conversion then opens
   the encrypted vault. Setting the password locks it again as soon as the conversion finishes. So does the device
-  locking, or the app going to the background, during a conversion, even with a Require Unlock delay or the lock
-  off: neither locked anything then, and the delay counted from before there was a password, so coming back within
-  it would otherwise show the encrypted vault without asking for the password.
+  locking, or the app going to the background, from the password's Face ID prompt to the end of the conversion, even
+  with a Require Unlock delay or the lock off: neither locked anything then, and the delay counted from before there
+  was a password, so coming back within it would otherwise show the encrypted vault without asking for the password.
 
 **Zeroing, honestly:**
 

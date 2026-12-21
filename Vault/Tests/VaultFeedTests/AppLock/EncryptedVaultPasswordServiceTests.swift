@@ -403,6 +403,18 @@ extension EncryptedVaultPasswordServiceTests {
         }
     }
 
+    /// The change service's hooks for the system surfaces.
+    @MainActor
+    final class SystemSurfacesBox {
+        /// Runs as turning the password back on clears the system surfaces, after the vault is rekeyed and before the
+        /// change returns.
+        var whileClearing: (@MainActor () -> Void)?
+
+        func clear() {
+            whileClearing?()
+        }
+    }
+
     /// The device's keychain and settings, in memory, so a relaunch finds what was there.
     @MainActor
     struct Keychain {
@@ -439,6 +451,8 @@ extension EncryptedVaultPasswordServiceTests {
         let plainStore: PlainStoreBox
         /// The unlock service's clock, which can hold an attempt at its deadline.
         let unlockClock: ManualUnlockClock
+        /// What the change service does to the system surfaces.
+        let systemSurfaces: SystemSurfacesBox
 
         /// - Parameters:
         ///   - mode: How the vault is stored, as launch recovery left it. In the plain mode, the plain store opens, and
@@ -474,6 +488,7 @@ extension EncryptedVaultPasswordServiceTests {
                 backupEventLogger: BackupEventLoggerMock(),
             )
             let unlockClock = ManualUnlockClock()
+            let systemSurfaces = SystemSurfacesBox()
             let attemptCounter = AppLockPasswordAttemptCounter(storage: keychain.attempts, clock: keychain.attemptClock)
             let settings = keychain.settings
             let eraser = try VaultEraser(
@@ -528,6 +543,12 @@ extension EncryptedVaultPasswordServiceTests {
                     deviceKeyStore: keychain.deviceKeys,
                     settings: settings,
                     phraseKeyrings: DevicePhraseKeyrings(secureStorage: keychain.secureStorage),
+                    hooks: .init(
+                        passwordDidTurnOff: {},
+                        passwordDidTurnOn: {
+                            await systemSurfaces.clear()
+                        },
+                    ),
                 ),
                 attemptCounter: attemptCounter,
                 settings: settings,
@@ -584,6 +605,7 @@ extension EncryptedVaultPasswordServiceTests {
             self.keychain = keychain
             self.plainStore = plainStore
             self.unlockClock = unlockClock
+            self.systemSurfaces = systemSurfaces
             attemptStorage = keychain.attempts
             self.dataModel = dataModel
         }

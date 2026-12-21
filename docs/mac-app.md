@@ -211,7 +211,9 @@ The Mac locks the vault, dropping its items, caches, search and keys (G29):
 panel, and goes back to Items in the sidebar, so nothing of one vault is left for the next to show (C2). The lock
 screen forgets a password typed before Vault locked again.
 
-Before the first launch's password is set, the lock isn't on yet, so nothing locks: there's nothing in the vault.
+Before the first launch's password is set, the lock isn't on yet, so nothing locks: there's nothing in the vault. If
+another app comes to the front while the password is being set, from its Touch ID prompt on, Vault locks as soon as
+it's set, whatever the delay, so coming back asks for it (G85).
 
 iOS shows a privacy cover while the app is inactive, for the app switcher. The Mac has no app switcher snapshot, and a
 window left on screen behind another app is what the Require Unlock delay chose to keep. So the Mac has no privacy

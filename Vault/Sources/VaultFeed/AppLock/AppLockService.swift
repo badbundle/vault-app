@@ -59,7 +59,7 @@ public final class AppLockService {
     /// When the app last went to the background unlocked, while it has yet to come back: what `delay` counts from.
     @ObservationIgnored private var wentToBackgroundAt: ContinuousClock.Instant?
     @ObservationIgnored private var isAuthenticationUnderway = false
-    /// Whether the App Lock Password is being set, and so the vault encrypted with it.
+    /// Whether the App Lock Password is being set, from its prompt on, and so the vault encrypted with it.
     @ObservationIgnored private var isSettingPassword = false
     /// Whether the device locked, or the app went to the background, while the password was being set. Nothing that
     /// happened then locked the vault, as it wasn't encrypted yet, so the app locks once it is.
@@ -478,14 +478,18 @@ public final class AppLockService {
     public func setPassword(_ password: String, deletingSetAsideVaults: Bool = false) async throws -> Bool {
         let passwordService = try passwordServiceForSettings()
         guard !isPasswordSet else { throw AppLockPasswordUnavailableError() }
-        guard await authenticateToChangeSettings(reason: "Set App Lock Password") else { return false }
-        isChangingSettings = true
+        // From before the prompt, so leaving between it passing and this going on counts too.
         isSettingPassword = true
         leftWhileSettingPassword = false
+        defer {
+            isSettingPassword = false
+            leftWhileSettingPassword = false
+        }
+        guard await authenticateToChangeSettings(reason: "Set App Lock Password") else { return false }
+        isChangingSettings = true
         let generation = lockGeneration
         defer {
             isChangingSettings = false
-            isSettingPassword = false
             // Even if it threw: it can have changed how the vault is stored before it did.
             passwordDidChange(in: passwordService)
             // The app locked while the vault was converted. The lock found the plain store, which it doesn't lock, and

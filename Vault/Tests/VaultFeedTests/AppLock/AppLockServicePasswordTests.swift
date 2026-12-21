@@ -194,6 +194,38 @@ struct AppLockServicePasswordTests {
         #expect(sut.state == .locked(.init(step: .password)))
     }
 
+    /// The device can lock, or the app go to the background, as the prompt to set the password passes, before the app
+    /// hears it has: that counts as the password being set too.
+    @Test
+    func setPassword_deviceLocksAsItsPromptPasses_locksTheAppOnceSet() async throws {
+        let service = FakeAppLockPasswordService()
+        let policy = DeviceAuthenticationPolicyMock(
+            canAuthenicateWithPasscode: true,
+            canAuthenticateWithBiometrics: true,
+        )
+        policy.authenticateWithBiometricsHandler = { _ in true }
+        let sut = try makeSUT(isEnabled: true, policy: policy, passwordService: service, delay: .fifteenMinutes)
+        await sut.unlock()
+        try #require(!sut.isLocked)
+        policy.authenticateWithBiometricsHandler = { [weak sut] reason in
+            if reason == "Set App Lock Password" {
+                await MainActor.run {
+                    sut?.deviceWillLock()
+                    sut?.scenePhaseDidChange(to: .background)
+                }
+            }
+            return true
+        }
+
+        #expect(try await sut.setPassword(Self.password))
+        await sut.vaultLock?.value
+        sut.scenePhaseDidChange(to: .inactive)
+        sut.scenePhaseDidChange(to: .active)
+
+        #expect(sut.isLocked)
+        #expect(!service.isVaultOpen)
+    }
+
     /// With the lock off, going to the background while the password is set locks nothing either, until it's set,
     /// which turns the lock on.
     @Test
