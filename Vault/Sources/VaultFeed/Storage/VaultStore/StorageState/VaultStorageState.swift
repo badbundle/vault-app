@@ -36,6 +36,10 @@ public struct VaultStorageState: Codable, Equatable, Sendable {
         /// Erasing every vault, back to a fresh plain store (`VaultEraser`), whatever the mode says. Nothing may open
         /// a store until the erase has finished: the app finishes it at launch.
         case erasing
+        /// Starting again after a vault didn't open: erasing as `erasing` does, except that the encrypted file is set
+        /// aside, still encrypted, rather than deleted, and every copy set aside stays (`EncryptedVaultSetAside`). The
+        /// app finishes it at launch, as an erase.
+        case startingAgain
         /// Turning the password off: the open vault's slot is being rekeyed to the device key. Recovery tries the
         /// device key on every slot: if one opens, the rekey happened.
         case turningOff
@@ -65,6 +69,11 @@ public struct VaultStorageState: Codable, Equatable, Sendable {
         mode == .plain && transition == nil
     }
 
+    /// Whether the journal shows an erase underway, or starting again.
+    var isErasing: Bool {
+        transition == .erasing || transition == .startingAgain
+    }
+
     /// Whether the journal shows the password being turned off or back on.
     var isTurningThePasswordOffOrOn: Bool {
         transition == .turningOff || transition == .turningOn
@@ -75,7 +84,7 @@ public struct VaultStorageState: Codable, Equatable, Sendable {
     var isSettled: Bool {
         switch transition {
         case nil, .clearingSystemSurfaces?, .syncingSystemSurfaces?: true
-        case .encrypting?, .deletingPlainStore?, .erasing?, .turningOff?, .turningOn?: false
+        case .encrypting?, .deletingPlainStore?, .erasing?, .startingAgain?, .turningOff?, .turningOn?: false
         }
     }
 }
@@ -220,7 +229,7 @@ extension VaultStorageStateFile: VaultUnlockDeadlineStoring {
     }
 
     func isErasing() async throws -> Bool {
-        try read().transition == .erasing
+        try read().isErasing
     }
 }
 

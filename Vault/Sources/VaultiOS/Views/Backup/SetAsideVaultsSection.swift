@@ -43,7 +43,7 @@ struct SetAsideVaultsSection: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(
-                        "The set-aside files stay on this device, unencrypted, and the app can't open them. Restore your items from a backup, then delete them.",
+                        "The set-aside files stay on this device, and the app can't open them. Those from a vault without a password aren't encrypted. Restore your items from a backup, then delete them.",
                     )
                     if viewModel.needsPasscode {
                         Text("Set up a passcode on this device to delete them.")

@@ -117,7 +117,7 @@ extension VaultUnlockServiceTests {
         try await sut.damageBody(ofSlot: realSlot)
         let start = sut.clock.now
 
-        await #expect(throws: VaultSlotFileError.bodyDidNotOpen) {
+        await #expect(throws: VaultUnlockError.vaultUnreadable) {
             try await sut.service.unlock(password: "real")
         }
 

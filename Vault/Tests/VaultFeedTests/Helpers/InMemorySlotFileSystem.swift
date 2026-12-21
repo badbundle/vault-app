@@ -134,6 +134,16 @@ final class InMemorySlotFileSystem: SlotFileSystem {
         }
     }
 
+    /// The names of the copies of a vault file set aside (`EncryptedVaultSetAside`), in any directory.
+    func setAsideNames() -> [String] {
+        state.get { state in
+            state.files.keys
+                .map { URL(filePath: $0).lastPathComponent }
+                .filter { $0.hasPrefix(EncryptedVaultSetAside.fileNamePrefix) }
+                .sorted()
+        }
+    }
+
     /// Replaces a file's contents directly, or deletes it, as another process might.
     func setContents(_ data: Data?, at url: URL) {
         state.modify { state in

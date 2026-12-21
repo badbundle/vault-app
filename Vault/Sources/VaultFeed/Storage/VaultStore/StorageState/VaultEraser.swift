@@ -20,8 +20,9 @@ import VaultCore
 ///    the app stops in between, there's no journal, but no vault either, and launch recovery finishes the erase. In
 ///    this case it removes the plain store before the encrypted file, so the app can't stop with the encrypted file
 ///    gone and a plain store left, which recovery would keep, as it could be the only copy of the vault.
-/// 3. Removes every copy of a vault: the encrypted file first, then its temp files, the plain store's files, plain
-///    stores set aside because they couldn't be opened, which are plaintext copies, and last the lock file. Nothing
+/// 3. Removes every copy of a vault: the encrypted file first, then its temp files, its copies set aside because a
+///    vault in it didn't open in full (`EncryptedVaultSetAside`), the plain store's files, plain stores set aside
+///    because they couldn't be opened, which are plaintext copies, and last the lock file. Nothing
 ///    can open a vault from here on. It holds the encrypted file's lock while it does, if it can, so a save underway
 ///    in an extension can't put the file back: a save reads the file under the lock, and fails if there isn't one.
 /// 4. Deletes every keychain item (`VaultIdentifiers.SecureStorageKey`): the killphrase and search passphrase HMAC
@@ -197,26 +198,54 @@ extension VaultEraser {
     ///   finishes it.
     @discardableResult
     public func erase() async throws -> PersistedLocalVaultStore {
+        try await erase(keepingTheVaultSetAside: false)
+    }
+
+    /// Starts again with a fresh, empty plain store after a vault didn't open, as `erase()` does, except that the
+    /// encrypted file is set aside, still encrypted, rather than deleted, and every copy already set aside stays
+    /// (`EncryptedVaultSetAside`). The keychain items go as they do for an erase, so with the password off, nothing
+    /// on this device opens the copy any more.
+    ///
+    /// It's journaled (`VaultStorageState.Transition.startingAgain`) before anything changes, and an erase that finds
+    /// that journal, at the next launch or after, finishes it the same way. If the journal can't be written, nothing
+    /// changes and it throws.
+    ///
+    /// - Returns: The fresh plain store, which the session now reads and writes.
+    @discardableResult
+    public func startAgainKeepingTheVaultSetAside() async throws -> PersistedLocalVaultStore {
+        try await erase(keepingTheVaultSetAside: true)
+    }
+
+    private func erase(keepingTheVaultSetAside: Bool) async throws -> PersistedLocalVaultStore {
         if let erasing {
             return try await erasing.value
         }
-        let task = Task { try await eraseEverything() }
+        let task = Task { try await eraseEverything(keepingTheVaultSetAside: keepingTheVaultSetAside) }
         erasing = task
         defer { erasing = nil }
         return try await task.value
     }
 
-    private func eraseEverything() async throws -> PersistedLocalVaultStore {
+    private func eraseEverything(keepingTheVaultSetAside: Bool) async throws -> PersistedLocalVaultStore {
         let stateFile = VaultStorageStateFile(directory: directory, fileSystem: fileSystem)
         await session.lock()
         await hooks.releasePlainStore()
-        do {
-            try journal(in: stateFile)
-        } catch {
-            try await removeEveryVault(encryptedFileLast: true)
-            try journal(in: stateFile)
+        // Read once: each read is a step of the erase.
+        let journaled = try? stateFile.read()
+        // Starting again that was stopped part way finishes the same way, whoever finishes it.
+        let keepsSetAside = keepingTheVaultSetAside || journaled?.transition == .startingAgain
+        if keepsSetAside {
+            try journal(in: stateFile, from: journaled, as: .startingAgain)
+            try await setTheVaultFileAside()
+        } else {
+            do {
+                try journal(in: stateFile, from: journaled, as: .erasing)
+            } catch {
+                try await removeEveryVault(encryptedFileLast: true)
+                try journal(in: stateFile, from: try? stateFile.read(), as: .erasing)
+            }
         }
-        try await removeEveryVault()
+        try await removeEveryVault(keepingSetAside: keepsSetAside)
         try await deleteKeychainItems()
         await Self.clearVaultSettings(in: defaults)
         // Attempted, not required, so a keychain that can't be written never stops an erase. Left on, it decides
@@ -228,7 +257,7 @@ extension VaultEraser {
         try await attemptCounter.removeLockFile()
         await clearCredentialIdentities()
         await hooks.reloadWidgets()
-        try await removeEveryVault(includingThePlainStore: false)
+        try await removeEveryVault(includingThePlainStore: false, keepingSetAside: keepsSetAside)
 
         let store = try makePlainStore()
         try stateFile.write(.plain)
@@ -236,19 +265,35 @@ extension VaultEraser {
         return store
     }
 
-    /// Journals the erase, keeping the rest of the state as it was, or as it's taken to be if it can't be read.
-    private func journal(in stateFile: VaultStorageStateFile) throws {
-        var state = (try? stateFile.read()) ?? VaultStorageState(mode: .password)
-        guard state.transition != .erasing else { return }
-        state.transition = .erasing
+    /// Journals the erase, keeping the rest of the state as it was read, or as it's taken to be if it couldn't be.
+    private func journal(
+        in stateFile: VaultStorageStateFile,
+        from read: VaultStorageState?,
+        as transition: VaultStorageState.Transition,
+    ) throws {
+        var state = read ?? VaultStorageState(mode: .password)
+        guard state.transition != transition else { return }
+        state.transition = transition
         try stateFile.write(state)
+    }
+
+    /// Renames the encrypted file into a copy set aside, holding its lock, so no save can put it back meanwhile.
+    private func setTheVaultFileAside() async throws {
+        let file = EncryptedVaultFile(directory: directory, fileSystem: fileSystem)
+        let setAside = EncryptedVaultSetAside(directory: directory, fileSystem: fileSystem)
+        try await file.withLock { _ in try setAside.moveTheVaultFileAside() }
     }
 
     /// Removes every copy of a vault: the encrypted file and what goes with it, and the plain store and its
     /// archives, unless the plain store is the fresh one.
     ///
     /// - Parameter encryptedFileLast: Whether to remove the encrypted file after the plain store rather than before.
-    private func removeEveryVault(includingThePlainStore: Bool = true, encryptedFileLast: Bool = false) async throws {
+    /// - Parameter keepingSetAside: Whether the encrypted copies set aside stay, when starting again.
+    private func removeEveryVault(
+        includingThePlainStore: Bool = true,
+        encryptedFileLast: Bool = false,
+        keepingSetAside: Bool = false,
+    ) async throws {
         let directory = directory
         let fileSystem = fileSystem
         let file = EncryptedVaultFile(directory: directory, fileSystem: fileSystem)
@@ -259,6 +304,7 @@ extension VaultEraser {
                     fileSystem: fileSystem,
                     includingThePlainStore: includingThePlainStore,
                     encryptedFileLast: encryptedFileLast,
+                    keepingSetAside: keepingSetAside,
                 )
             }
         } catch {
@@ -269,6 +315,7 @@ extension VaultEraser {
                 fileSystem: fileSystem,
                 includingThePlainStore: includingThePlainStore,
                 encryptedFileLast: encryptedFileLast,
+                keepingSetAside: keepingSetAside,
             )
         }
     }
@@ -278,6 +325,7 @@ extension VaultEraser {
         fileSystem: any SlotFileSystem,
         includingThePlainStore: Bool,
         encryptedFileLast: Bool,
+        keepingSetAside: Bool,
     ) throws {
         let encryptedFile = directory.appending(path: EncryptedVaultFile.fileName)
         if !encryptedFileLast {
@@ -291,9 +339,11 @@ extension VaultEraser {
         for url in try fileSystem.contentsOfDirectory(at: directory).sorted(by: { $0.path < $1.path }) {
             let name = url.lastPathComponent
             let isTemporary = name.hasPrefix(EncryptedVaultFile.temporaryFilePrefix)
+            // Copies of the encrypted file, which open with what opened it: an erase removes every vault.
+            let isSetAside = !keepingSetAside && name.hasPrefix(EncryptedVaultSetAside.fileNamePrefix)
             let isPlain = plainStoreFileNames.contains(name)
                 || name.hasPrefix(PersistedLocalVaultStoreArchives.directoryNamePrefix)
-            if isTemporary || (includingThePlainStore && isPlain) {
+            if isTemporary || isSetAside || (includingThePlainStore && isPlain) {
                 try fileSystem.removeItem(at: url)
             }
         }

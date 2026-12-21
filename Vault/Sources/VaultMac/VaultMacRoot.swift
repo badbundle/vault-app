@@ -475,6 +475,21 @@ enum VaultMacRoot {
         await vaultDataModel.resetAfterErase()
     }
 
+    /// Starts again with a fresh, empty vault after the vault didn't open, keeping the encrypted file set aside, still
+    /// encrypted (`VaultEraser.startAgainKeepingTheVaultSetAside()`), once the user confirms on the lock screen.
+    /// Everything else goes as it does for `eraseVault()`.
+    static func startAgainKeepingTheVaultSetAside() async throws {
+        feedModel.selectedItemID = nil
+        feedModel.sidebarSelection = .items
+        for key in defaultsKeysOfOpenAndSavePanels() {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        plainVaultStore = try await vaultEraser.startAgainKeepingTheVaultSetAside()
+        vaultPasswordService.vaultWasErased()
+        appLockService.vaultWasErased()
+        await vaultDataModel.resetAfterErase()
+    }
+
     /// The keys AppKit keeps for the Open and Save panels, such as the last folder each showed.
     static func defaultsKeysOfOpenAndSavePanels(in defaults: UserDefaults = .standard) -> [String] {
         defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("NSNav") }

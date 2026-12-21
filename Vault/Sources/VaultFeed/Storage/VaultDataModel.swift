@@ -92,6 +92,9 @@ public final class VaultDataModel {
     /// is.
     public private(set) var hasVisibleItems = false
     public private(set) var itemErrors = [VaultRetrievalResult<VaultItem>.Error]()
+    /// The records the open vault opened without, because they couldn't be read, or `nil` if it opened in full. The
+    /// feed says so, and that the vault as it was is set aside. `reloadItems()` updates it.
+    public private(set) var unreadableRecords: VaultUnreadableRecords?
     /// `.loaded` once the items have been read since the vault was last purged.
     public private(set) var itemsState: State = .base
     public private(set) var itemsRetrievalError: PresentationError?
@@ -420,6 +423,7 @@ extension VaultDataModel {
         itemsFilteringByTags = []
         items = []
         itemErrors = []
+        unreadableRecords = nil
         hasVisibleItems = false
         itemsState = .base
         itemsRetrievalError = nil
@@ -609,10 +613,12 @@ extension VaultDataModel {
                 query: query,
                 searchPassphraseMatcher: searchPassphraseDigester,
             )
+            let unreadable = await (vaultStore as? any VaultStoreDamageReporting)?.unreadableRecords
             // Purged for a lock while this was reading: what it read stays unseen.
             if generation == contentsGeneration {
                 items = result.items
                 itemErrors = result.errors
+                unreadableRecords = unreadable
                 itemsRetrievalError = nil
                 itemsState = .loaded
                 if query == VaultStoreQuery() {

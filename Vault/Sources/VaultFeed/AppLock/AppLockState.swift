@@ -64,6 +64,21 @@ public enum AppUnlockFailure: Equatable, Sendable {
     /// The App Lock Password can't be tried here, only in the app: the AutoFill extension doesn't try an attempt that
     /// could erase every vault (`AppLockPasswordResult.onlyAtTheLockScreen`).
     case needsTheApp
+    /// The vault the password, or device authentication, opened can't be read: it's damaged. Nothing was changed.
+    case vaultUnreadable
+    /// The vault was saved by a newer version of Vault. Nothing was changed.
+    case vaultFromANewerVersion
+}
+
+extension AppUnlockFailure {
+    /// The failure for an error opening the vault, once the password or device authentication was right.
+    static func forOpening(_ error: any Error) -> AppUnlockFailure {
+        switch error as? VaultUnlockError {
+        case .vaultUnreadable?, .vaultCouldntBeSetAside?: .vaultUnreadable
+        case .vaultFromANewerVersion?: .vaultFromANewerVersion
+        default: .failed
+        }
+    }
 }
 
 /// Where a scene of the app is in its lifecycle: SwiftUI's `ScenePhase`, which this module can't use.

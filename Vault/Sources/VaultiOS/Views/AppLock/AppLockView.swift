@@ -19,12 +19,19 @@ struct AppLockView: View {
     var onOpened: () -> Void = {}
     var unlock: () async -> Void
     var unlockWithPassword: (String) async -> Void = { _ in }
+    /// Starts again with a fresh vault, keeping the one that didn't open set aside, still encrypted. Offered only once
+    /// a password has opened a vault that couldn't be read, and only after the user confirms. `nil` where it can't be
+    /// done, such as in AutoFill.
+    var startAgain: (() async throws -> Void)?
     /// What the wait after wrong passwords counts down with: the app lock's clock.
     var clock: any AppLockClock = ContinuousClock()
 
     @State private var clickCount = 0
     @State private var password = ""
     @State private var wrongPasswordCount = 0
+    @State private var isConfirmingStartAgain = false
+    @State private var isStartingAgain = false
+    @State private var startAgainFailed = false
     @FocusState private var isPasswordFocused: Bool
 
     var body: some View {
@@ -59,7 +66,9 @@ struct AppLockView: View {
             if failure == .wrongPassword {
                 wrongPasswordCount += 1
             }
-            if failure == .wrongPassword || failure == .needsTheApp {
+            if failure == .wrongPassword || failure == .needsTheApp || failure == .vaultUnreadable
+                || failure == .vaultFromANewerVersion
+            {
                 // Focus stays in the field, so VoiceOver wouldn't hear the message change otherwise.
                 AccessibilityNotification.Announcement(message(passwordWait: passwordWait)).post()
             }
@@ -105,6 +114,8 @@ struct AppLockView: View {
         case .unavailable: "app-lock.message.unavailable"
         case .wrongPassword: "app-lock.message.wrong-password"
         case .needsTheApp: "app-lock.message.needs-the-app"
+        case .vaultUnreadable: "app-lock.message.vault-unreadable"
+        case .vaultFromANewerVersion: "app-lock.message.vault-from-a-newer-version"
         }
     }
 
@@ -114,6 +125,51 @@ struct AppLockView: View {
                 passwordField(isWaiting: passwordWait != nil)
             }
             unlockButton(isWaiting: passwordWait != nil)
+            if canStartAgain {
+                startAgainButton
+            }
+        }
+    }
+
+    private var canStartAgain: Bool {
+        startAgain != nil && state.failure == .vaultUnreadable && !isOpening
+    }
+
+    private var startAgainButton: some View {
+        Button("Start Again, Keeping This Vault Aside", role: .destructive) {
+            isConfirmingStartAgain = true
+        }
+        .font(.callout.weight(.medium))
+        .disabled(isBusy || isStartingAgain)
+        .accessibilityIdentifier("app-lock.start-again")
+        .confirmationDialog(
+            "Start again with a new vault?",
+            isPresented: $isConfirmingStartAgain,
+            titleVisibility: .visible,
+        ) {
+            Button("Start Again", role: .destructive) {
+                Task { await startAgainKeepingTheVaultAside() }
+            }
+        } message: {
+            Text(
+                "This vault stays set aside on this device, still encrypted, and the Backups page lists it. Everything else is erased, the App Lock Password too. Then restore your items from your latest backup.",
+            )
+        }
+        .alert("Vault couldn't start again", isPresented: $startAgainFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Nothing was deleted. Try again, or open Vault again later to finish.")
+        }
+    }
+
+    private func startAgainKeepingTheVaultAside() async {
+        guard let startAgain, !isStartingAgain else { return }
+        isStartingAgain = true
+        defer { isStartingAgain = false }
+        do {
+            try await startAgain()
+        } catch {
+            startAgainFailed = true
         }
     }
 
@@ -198,12 +254,19 @@ struct AppLockView: View {
         case .needsTheApp:
             // Only AutoFill says this. It says nothing about why, which would show whether erasing is on.
             return "Open Vault to enter your App Lock Password."
+        case .vaultUnreadable:
+            // Only a password that opened a vault gets here, so it says nothing a wrong one wouldn't have shown.
+            return startAgain == nil
+                ? "This vault is damaged and couldn't be opened. Nothing was deleted. Open Vault to see what to do."
+                : "This vault is damaged and couldn't be opened. Nothing was deleted. Start again with it set aside, then restore a backup."
+        case .vaultFromANewerVersion:
+            return "This vault was saved by a newer version of Vault. Update Vault to open it. Nothing was changed."
         }
     }
 
     private var isShowingProblem: Bool {
         switch state.failure {
-        case .failed, .unavailable, .wrongPassword: true
+        case .failed, .unavailable, .wrongPassword, .vaultUnreadable, .vaultFromANewerVersion: true
         case .none, .cancelled, .needsTheApp: false
         }
     }

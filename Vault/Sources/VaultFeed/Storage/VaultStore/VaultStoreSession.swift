@@ -16,7 +16,7 @@ public typealias CompleteVaultStore = VaultStore & VaultStoreDeleter & VaultStor
 /// While locked, reads find nothing and writes throw `VaultStoreSessionError.locked`. Exporting throws too, rather
 /// than exporting an empty vault that a backup could replace a real one with. Deleting by killphrase finds nothing,
 /// exactly as it does for a phrase that matches nothing (MANIFESTO C2).
-public final actor VaultStoreSession {
+public final actor VaultStoreSession: VaultStoreDamageReporting {
     public enum Target: Sendable {
         /// Today's SQLite store, readable whenever the device is unlocked.
         case plain(any CompleteVaultStore)
@@ -70,6 +70,14 @@ public final actor VaultStoreSession {
         operationsInFlight += 1
         defer { operationDidFinish() }
         return try await operation()
+    }
+
+    /// The records the open encrypted vault opened without, or `nil` if it opened in full, or none is open.
+    public var unreadableRecords: VaultUnreadableRecords? {
+        if case let .unlocked(store) = target {
+            return store.unreadableRecords
+        }
+        return nil
     }
 
     public var isLocked: Bool {

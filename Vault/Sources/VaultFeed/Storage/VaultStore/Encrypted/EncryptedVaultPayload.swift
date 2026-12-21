@@ -46,7 +46,77 @@ enum EncryptedVaultPayload {
         return VaultRecordState(items: contents.items, tags: contents.tags, vault: contents.vault)
     }
 
+    /// A vault as it decoded, and how many of its records didn't.
+    struct Salvaged: Sendable {
+        var state: VaultRecordState
+        var unreadable: VaultUnreadableRecords
+    }
+
+    /// Opens and decodes the payload of a slot opened in `file`, leaving out the items and tags that don't decode
+    /// (`decodeSalvaging(_:)`), then wipes the JSON it decoded.
+    static func decodeSalvaging(slot: VaultSlotFile.OpenedSlot, in file: VaultSlotFile) throws -> Salvaged {
+        var payload = try file.openPayload(of: slot)
+        defer { SlotRandom.wipe(&payload.data) }
+        return try decodeSalvaging(payload)
+    }
+
+    /// As `decode(_:)`, but an item or a tag that doesn't decode is left out and counted, rather than stopping the
+    /// whole vault opening.
+    ///
+    /// Everything else still has to decode: the JSON, the lists of items and tags, and the vault's own metadata, which
+    /// holds its killphrase and search passphrase keys, its duress slots and its backup settings. Opening without
+    /// them could stop the vault's killphrases firing, or lose its duress vaults the next time it saved, so the vault
+    /// doesn't open then. A newer payload version is never salvaged either: this version would drop what that one
+    /// added.
+    ///
+    /// - Throws: As `decode(_:)` does, when the vault can't open even without its damaged records.
+    static func decodeSalvaging(_ payload: VaultSlotPayload) throws -> Salvaged {
+        do {
+            return try Salvaged(state: decode(payload), unreadable: .none)
+        } catch let EncryptedVaultStoreError.unsupportedPayloadVersion(version) {
+            throw EncryptedVaultStoreError.unsupportedPayloadVersion(version)
+        } catch {
+            let contents = try decoder.decode(SalvagedContents.self, from: payload.data)
+            let items = contents.items.compactMap(\.value)
+            let tags = contents.tags.compactMap(\.value)
+            return Salvaged(
+                state: VaultRecordState(items: items, tags: tags, vault: contents.vault),
+                unreadable: VaultUnreadableRecords(
+                    items: contents.items.count - items.count,
+                    tags: contents.tags.count - tags.count,
+                ),
+            )
+        }
+    }
+
+    /// The contents, with each item and tag decoded on its own.
+    private struct SalvagedContents: Decodable {
+        var items: [Salvageable<VaultItemRecord>]
+        var tags: [Salvageable<VaultTagRecord>]
+        var vault: VaultMetadata
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Contents.CodingKeys.self)
+            items = try container.decode([Salvageable<VaultItemRecord>].self, forKey: .items)
+            tags = try container.decode([Salvageable<VaultTagRecord>].self, forKey: .tags)
+            vault = try container.decodeIfPresent(VaultMetadata.self, forKey: .vault) ?? VaultMetadata()
+        }
+    }
+
+    /// A record, or `nil` if it didn't decode.
+    private struct Salvageable<Record: Decodable>: Decodable {
+        var value: Record?
+
+        init(from decoder: any Decoder) throws {
+            value = try? Record(from: decoder)
+        }
+    }
+
     private struct Contents: Codable {
+        enum CodingKeys: String, CodingKey {
+            case items, tags, vault
+        }
+
         var items: [VaultItemRecord]
         var tags: [VaultTagRecord]
         var vault: VaultMetadata

@@ -95,6 +95,11 @@ public struct VaultItemFeedView<
 
     private var listOfCodesView: some View {
         ScrollView(.vertical, showsIndicators: true) {
+            if let unreadable = dataModel.unreadableRecords {
+                UnreadableRecordsNotice(records: unreadable)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+            }
             if dataModel.items.isNotEmpty {
                 let gutter = creaseGutter
                 LazyVGrid(columns: columns(around: gutter), spacing: itemSpacing) {

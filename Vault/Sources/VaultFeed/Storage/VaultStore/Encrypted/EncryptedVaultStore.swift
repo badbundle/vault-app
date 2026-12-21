@@ -32,6 +32,9 @@ public final class EncryptedVaultStore: Sendable {
     private let wrapStamper: any VaultWrapStamping
     /// Checked on every call, in an app extension. `nil` in the app.
     private let accessGuard: VaultAccessGuard?
+    /// The records the vault opened without, because they couldn't be read, or `nil` if it opened in full. The file
+    /// as it was is kept in a copy set aside (`EncryptedVaultSetAside`).
+    public let unreadableRecords: VaultUnreadableRecords?
 
     /// The vault in `slot`, whose payload has already been read.
     ///
@@ -46,6 +49,7 @@ public final class EncryptedVaultStore: Sendable {
     ///   - memoryCheck: Checked before every save, in the AutoFill extension.
     ///   - accessGuard: Checked on every call, and again under the file's lock before every save, in an app
     ///     extension.
+    ///   - unreadableRecords: The records the vault opened without, if any.
     init(
         file: EncryptedVaultFile,
         slot: VaultSlotFile.OpenedSlot,
@@ -56,6 +60,7 @@ public final class EncryptedVaultStore: Sendable {
         wrapStamper: any VaultWrapStamping = VaultDeviceWrapStamper(),
         memoryCheck: VaultWriteMemoryCheck? = nil,
         accessGuard: VaultAccessGuard? = nil,
+        unreadableRecords: VaultUnreadableRecords? = nil,
     ) {
         let persistence = SlotFilePersistence(
             file: file,
@@ -73,6 +78,7 @@ public final class EncryptedVaultStore: Sendable {
         self.work = work
         self.wrapStamper = wrapStamper
         self.accessGuard = accessGuard
+        self.unreadableRecords = unreadableRecords
     }
 
     /// Whether the vault may still be read: always in the app.
@@ -232,6 +238,7 @@ extension EncryptedVaultStore: VaultStoreWriter {
     public func delete(id: Identifier<VaultItem>) async throws {
         try checkWrite()
         try await records.delete(id: id)
+        await removeTheCopiesSetAside()
     }
 }
 
@@ -298,6 +305,7 @@ extension EncryptedVaultStore: VaultStoreDeleter {
     public func deleteVault() async throws {
         try checkWrite()
         try await records.deleteVault()
+        await removeTheCopiesSetAside()
     }
 }
 
@@ -306,7 +314,24 @@ extension EncryptedVaultStore: VaultStoreKillphraseDeleter {
     public func deleteItems(matchingKillphrase: String, using matcher: any KillphraseMatcher) async -> Bool {
         // As for a phrase that matches nothing (MANIFESTO C2).
         guard (try? checkWrite()) != nil else { return false }
-        return await records.deleteItems(matchingKillphrase: matchingKillphrase, using: matcher)
+        let deleted = await records.deleteItems(matchingKillphrase: matchingKillphrase, using: matcher)
+        if deleted {
+            await removeTheCopiesSetAside()
+        }
+        return deleted
+    }
+}
+
+extension EncryptedVaultStore {
+    /// Removes every copy of the vault file set aside (`EncryptedVaultSetAside`), once something has been deleted: a
+    /// copy is an older copy of every vault in the file, so it could hold what was just deleted, and the device keeps
+    /// no memory of it (MANIFESTO C6). Quietly: failing to remove one shows nothing (C2), and the next delete, an erase
+    /// or deleting it from the Backups page removes it.
+    private func removeTheCopiesSetAside() async {
+        let file = await persistence.file
+        _ = try? await file.withLock { _ in
+            try EncryptedVaultSetAside(directory: file.directory, fileSystem: file.fileSystem).removeAll()
+        }
     }
 }
 

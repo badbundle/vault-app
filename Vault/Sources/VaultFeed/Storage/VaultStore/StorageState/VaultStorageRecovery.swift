@@ -129,7 +129,7 @@ public struct VaultStorageRecovery: Sendable {
     public func recoverAtLaunch() throws -> Outcome {
         let (state, step) = try stateFile.updateBlockingTheThread { state -> LaunchStep in
             try stateFile.removeStrayTemporaryFiles()
-            guard state.transition != .erasing else { return .erasing }
+            guard !state.isErasing else { return .erasing }
             if state.mode != .plain, try !anyVaultIsLeft() {
                 // An erase removed the vault but couldn't journal that it had, as it can if the disk is full: then the
                 // count of wrong attempts shows it was meant, and it has to finish. Anything else is left for the

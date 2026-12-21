@@ -660,6 +660,18 @@ public enum VaultRoot {
         await vaultDataModel.resetAfterErase()
     }
 
+    /// Starts again with a fresh, empty vault after the vault didn't open, keeping the encrypted file set aside,
+    /// still encrypted (`VaultEraser.startAgainKeepingTheVaultSetAside()`). The lock screen offers it once the user
+    /// confirms, and the Backups page lists the copy. Everything else goes as it does for `eraseVault()`.
+    @MainActor
+    static func startAgainKeepingTheVaultSetAside() async throws {
+        plainVaultStore = try await vaultEraser.startAgainKeepingTheVaultSetAside()
+        plainVaultStoreOpenedNormally = true
+        vaultPasswordService?.vaultWasErased()
+        appLockService.vaultWasErased()
+        await vaultDataModel.resetAfterErase()
+    }
+
     /// Erases and starts again, if the vault's data is missing and nothing
     /// showed an erase was meant: the failure screen offers it, and it runs
     /// only once the user confirms. Then the app starts on the fresh store, as
@@ -717,7 +729,10 @@ public enum VaultRoot {
             return NoVaultStoreArchives()
         }
         #endif
-        return PersistedLocalVaultStoreArchives(storageDirectory: vaultStorageDirectory)
+        return AllVaultStoreArchives([
+            PersistedLocalVaultStoreArchives(storageDirectory: vaultStorageDirectory),
+            SetAsideEncryptedVaults(directory: vaultStorageDirectory),
+        ])
     }()
 
     /// Keeps the names of codes in Spotlight while the user has turned that on and App Lock is off (VAULT-72).

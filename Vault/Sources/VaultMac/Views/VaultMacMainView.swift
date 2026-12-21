@@ -203,6 +203,23 @@ struct VaultMacMainView: View {
             .tag(item.id)
         }
         .vaultMacItemRowHeight()
+        .safeAreaInset(edge: .top) {
+            if let unreadable = dataModel.unreadableRecords {
+                Label {
+                    Text(unreadable.summary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                .font(.callout)
+                .padding(10)
+                .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
+                .padding(8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("feed.unreadable-records")
+            }
+        }
         .overlay {
             if dataModel.items.isEmpty {
                 VaultMacEmptyItemsView(isSearching: dataModel.isSearching, offersNewItems: dataModel.looksEmpty) {

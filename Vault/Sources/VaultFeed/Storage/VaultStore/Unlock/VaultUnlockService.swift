@@ -214,6 +214,32 @@ public enum VaultUnlockError: Error, Equatable, Sendable {
     /// the caller asked to stop before that: the AutoFill extension, which leaves the attempt that could erase to the
     /// app (VAULT-34). Nothing was tried or counted.
     case stoppedBeforeEraseThreshold
+    /// The password, or the device key, opened a vault's slot, but the vault in it can't be read: its body is
+    /// damaged, or its contents don't decode even without the items and tags that don't. Nothing was changed, and
+    /// the attempt isn't left counted.
+    case vaultUnreadable
+    /// The password, or the device key, opened a vault saved by a newer version of Vault, which this one doesn't
+    /// read. Nothing was changed, and the attempt isn't left counted.
+    case vaultFromANewerVersion
+    /// The vault opened without some of its records, but they couldn't be kept in a copy set aside first
+    /// (`EncryptedVaultSetAside`), so it didn't open: its next save would have lost them. Nothing was changed.
+    case vaultCouldntBeSetAside
+}
+
+extension VaultUnlockError {
+    /// Why a vault whose slot opened didn't open itself.
+    static func forAVaultThatDidntOpen(_ error: any Error) -> any Error {
+        if error is CancellationError {
+            return error
+        }
+        if case EncryptedVaultStoreError.unsupportedPayloadVersion = error {
+            return VaultUnlockError.vaultFromANewerVersion
+        }
+        if case VaultSlotFileError.unsupportedCompression = error {
+            return VaultUnlockError.vaultFromANewerVersion
+        }
+        return VaultUnlockError.vaultUnreadable
+    }
 }
 
 // MARK: - Unlocking
@@ -268,6 +294,9 @@ extension VaultUnlockService {
             return .wrongPassword(reachesEraseThreshold: attempt.reachesEraseThreshold)
         case let .success(opened?):
             try await attemptCounter.reset()
+            if !opened.unreadable.isEmpty {
+                try await setAside(opened.fileBytes)
+            }
             // Moves the stamp on to now, as every unlock does, so it shows when the device was last used rather than
             // when a key was last wrapped, and so a wrap made from now on follows this vault's even on a device that's
             // lost its stamp.
@@ -280,6 +309,7 @@ extension VaultUnlockService {
                 wrapStamper: wrapStamper,
                 memoryCheck: writeMemoryCheck,
                 accessGuard: accessGuard(openedIn: .password),
+                unreadableRecords: opened.unreadable.isEmpty ? nil : opened.unreadable,
             )
             // The session only switches if it hasn't locked since this attempt began, checked on the session itself,
             // so a lock can't slip in between the check and the switch.
@@ -293,8 +323,22 @@ extension VaultUnlockService {
                 // right password, so it isn't left counted towards an erase. Why the vault didn't open matters more
                 // than a count that couldn't be reset.
                 try? await attemptCounter.reset()
+                throw VaultUnlockError.forAVaultThatDidntOpen(error)
             }
             throw error
+        }
+    }
+
+    /// Keeps the file, as it was read, in a copy set aside, before a vault that opened without some of its records
+    /// opens: its next save writes it back without them.
+    ///
+    /// - Throws: `VaultUnlockError.vaultCouldntBeSetAside` if it couldn't be kept. The vault doesn't open then.
+    private func setAside(_ bytes: Data) async throws {
+        let setAside = EncryptedVaultSetAside(directory: file.directory, fileSystem: file.fileSystem)
+        do {
+            _ = try await file.withLock { _ in try setAside.keep(bytes) }
+        } catch {
+            throw VaultUnlockError.vaultCouldntBeSetAside
         }
     }
 
@@ -451,6 +495,10 @@ extension VaultUnlockService {
     private struct Opened: Sendable {
         var slot: VaultSlotFile.OpenedSlot
         var state: VaultRecordState
+        /// What the vault opened without.
+        var unreadable: VaultUnreadableRecords
+        /// The whole file, as it was read, to set aside if the vault opened without some of its records.
+        var fileBytes: Data
     }
 
     /// Derives the key, tries every slot, and, if `opensBody`, opens one body. Runs off the actor, all on one thread,
@@ -488,7 +536,8 @@ extension VaultUnlockService {
             return Attempt(workDuration: workDuration, openedSlots: openedSlots, outcome: .success(nil))
         }
         let outcome = Result<Opened?, any Error> {
-            try Opened(slot: chosen, state: work.openBody(of: chosen, in: contents))
+            let opened = try work.openBody(of: chosen, in: contents)
+            return Opened(slot: chosen, state: opened.state, unreadable: opened.unreadable, fileBytes: contents.bytes)
         }
         return Attempt(workDuration: workDuration, openedSlots: openedSlots, outcome: outcome)
     }
@@ -555,7 +604,17 @@ extension VaultUnlockService {
         guard let chosen = opened.max(by: { $0.wrappedAt < $1.wrappedAt }) else {
             throw VaultUnlockError.deviceKeyOpensNoVault
         }
-        let state = try EncryptedVaultPayload.decode(slot: chosen, in: contents)
+        let decoded: EncryptedVaultPayload.Salvaged
+        do {
+            decoded = try EncryptedVaultPayload.decodeSalvaging(slot: chosen, in: contents)
+        } catch {
+            throw VaultUnlockError.forAVaultThatDidntOpen(error)
+        }
+        // Only to change it: a vault opened only to show can't save, so it can't lose what it opened without.
+        if toChange, !decoded.unreadable.isEmpty {
+            try await setAside(contents.bytes)
+        }
+        let state = decoded.state
         if toChange {
             // As a password unlock does. The stamp is readable only while the device is unlocked, which it may not be.
             await noteUse(of: deviceKeyFile, wrappedAt: chosen.wrappedAt, openedIn: .deviceKey)
@@ -574,6 +633,7 @@ extension VaultUnlockService {
                     currentMode: currentAccessMode ?? { .deviceKey },
                     allowsWrites: false,
                 ),
+            unreadableRecords: decoded.unreadable.isEmpty ? nil : decoded.unreadable,
         )
         guard await session.switchTo(.unlocked(store), unlessLockedSince: lockEpoch) else {
             throw CancellationError()

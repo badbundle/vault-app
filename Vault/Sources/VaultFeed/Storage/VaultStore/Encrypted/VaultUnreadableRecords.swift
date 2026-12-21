@@ -1,0 +1,40 @@
+import Foundation
+
+/// How many of a vault's records couldn't be read when it was opened, so it opened without them.
+///
+/// The vault as it was is kept, still encrypted, in a copy set aside (`EncryptedVaultSetAside`), because the next
+/// save writes the vault back without them.
+public struct VaultUnreadableRecords: Equatable, Sendable {
+    /// The items that couldn't be read.
+    public var items: Int
+    /// The tags that couldn't be read.
+    public var tags: Int
+
+    public init(items: Int, tags: Int) {
+        self.items = items
+        self.tags = tags
+    }
+
+    /// What the feed says while the vault is open without them: how many couldn't be read, that the vault as it was
+    /// is kept, and how to get them back.
+    public var summary: String {
+        let counts = [(items, "item", "items"), (tags, "tag", "tags")]
+            .filter { $0.0 > 0 }
+            .map { count, one, many in "\(count) \(count == 1 ? one : many)" }
+        let what = counts.isEmpty ? "Nothing" : counts.joined(separator: " and ")
+        return "\(what) in this vault couldn't be read. The vault as it was is set aside on this device, still encrypted. Restore what's missing from your latest backup."
+    }
+
+    /// None: every record was read.
+    public static let none = VaultUnreadableRecords(items: 0, tags: 0)
+
+    public var isEmpty: Bool {
+        items == 0 && tags == 0
+    }
+}
+
+/// Says how many of the open vault's records couldn't be read when it opened.
+public protocol VaultStoreDamageReporting: Sendable {
+    /// The records the open vault opened without, or `nil` if it opened in full, or no vault is open.
+    var unreadableRecords: VaultUnreadableRecords? { get async }
+}

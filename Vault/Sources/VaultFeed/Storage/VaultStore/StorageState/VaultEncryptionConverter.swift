@@ -407,7 +407,9 @@ extension VaultEncryptionConverter {
         let work = LiveVaultUnlockWork()
         let key = try work.passwordKey(for: password, header: written.header)
         let opened = VaultSlotFile.slotIndices.compactMap { work.openKeyBox($0, in: written, with: key) }
-        guard opened.map(\.index) == [index], try work.openBody(of: opened[0], in: written) == state else {
+        guard opened.map(\.index) == [index],
+              try EncryptedVaultPayload.decode(slot: opened[0], in: written) == state
+        else {
             throw EncryptedVaultStoreError.verificationFailed
         }
     }
