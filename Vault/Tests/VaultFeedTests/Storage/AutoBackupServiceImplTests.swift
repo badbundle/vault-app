@@ -25,1113 +25,1261 @@ struct AutoBackupServiceImplTests {
         #expect(sut.padding == .toFixedSize)
     }
 
-    @Test @LeakTracked
+    @Test
     func init_defaultsToDisabledStatus() throws {
-        let sut = try makeSUT()
+        try withLeakTracking {
+            let sut = try makeSUT()
 
-        #expect(sut.configuration.isEnabled == false)
+            #expect(sut.configuration.isEnabled == false)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func init_restoresConfigurationFromDefaults() throws {
-        let defaults = try testUserDefaults()
-        let config = AutoBackupConfiguration(
-            isEnabled: true,
-            retentionDays: .year1,
-            providerID: "test-provider",
-            providerConfigs: [:],
-            lastBackupHash: "abc123",
-            lastBackupDate: Date(timeIntervalSince1970: 1000),
-        )
-        let wrappedDefaults = Defaults(userDefaults: defaults)
-        try wrappedDefaults.set(config, for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
+        try withLeakTracking {
+            let defaults = try testUserDefaults()
+            let config = AutoBackupConfiguration(
+                isEnabled: true,
+                retentionDays: .year1,
+                providerID: "test-provider",
+                providerConfigs: [:],
+                lastBackupHash: "abc123",
+                lastBackupDate: Date(timeIntervalSince1970: 1000),
+            )
+            let wrappedDefaults = Defaults(userDefaults: defaults)
+            try wrappedDefaults.set(
+                config,
+                for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration),
+            )
 
-        let sut = try makeSUT(defaults: defaults)
+            let sut = try makeSUT(defaults: defaults)
 
-        #expect(sut.configuration.isEnabled == true)
-        #expect(sut.configuration.retentionDays == .year1)
-        #expect(sut.configuration.providerID == "test-provider")
-        #expect(sut.configuration.lastBackupHash == "abc123")
+            #expect(sut.configuration.isEnabled == true)
+            #expect(sut.configuration.retentionDays == .year1)
+            #expect(sut.configuration.providerID == "test-provider")
+            #expect(sut.configuration.lastBackupHash == "abc123")
+        }
     }
 
     // MARK: - Forgetting
 
     /// After an erase, auto-backup mustn't remember where the erased vault's backups went: not in memory, where the
     /// service read it at launch, and not in its providers. The erase clears what's stored (`VaultEraser`).
-    @Test @LeakTracked
+    @Test
     func forgetConfiguration_turnsItOffAndForgetsTheProviderEverywhere() async throws {
-        let defaults = try testUserDefaults()
-        let key = Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration)
-        try Defaults(userDefaults: defaults).set(
-            AutoBackupConfiguration(
-                isEnabled: true,
-                retentionDays: .year1,
-                providerID: "test-provider",
-                providerConfigs: ["test-provider": Data("folder".utf8)],
-                lastBackupHash: "abc123",
-                lastBackupDate: Date(timeIntervalSince1970: 1000),
-            ),
-            for: key,
-        )
-        let provider = BackupStorageProviderStub(id: "test-provider")
-        let sut = try makeSUT(defaults: defaults, providers: [provider])
+        try await withLeakTracking {
+            let defaults = try testUserDefaults()
+            let key = Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration)
+            try Defaults(userDefaults: defaults).set(
+                AutoBackupConfiguration(
+                    isEnabled: true,
+                    retentionDays: .year1,
+                    providerID: "test-provider",
+                    providerConfigs: ["test-provider": Data("folder".utf8)],
+                    lastBackupHash: "abc123",
+                    lastBackupDate: Date(timeIntervalSince1970: 1000),
+                ),
+                for: key,
+            )
+            let provider = BackupStorageProviderStub(id: "test-provider")
+            let sut = try makeSUT(defaults: defaults, providers: [provider])
 
-        await sut.forgetConfiguration()
+            await sut.forgetConfiguration()
 
-        #expect(sut.configuration == AutoBackupConfiguration())
-        #expect(sut.status == .disabled)
-        #expect(sut.selectedProvider == nil)
-        #expect(provider.clearedConfiguration)
+            #expect(sut.configuration == AutoBackupConfiguration())
+            #expect(sut.status == .disabled)
+            #expect(sut.selectedProvider == nil)
+            #expect(provider.clearedConfiguration)
+        }
     }
 
     /// A backup being written when the vault is erased records nothing, and shows nothing, and nothing is backed up
     /// until the next vault opens.
-    @Test @LeakTracked
+    @Test
     func forgetConfiguration_duringABackup_recordsNothingAndBacksUpNothingUntilTheNextVault() async throws {
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test")
-        let logger = BackupEventLoggerMock()
-        let sut = try await makeSUT(
-            storage: storage,
-            providers: [provider],
-            dataModel: readyDataModel(),
-            backupEventLogger: logger,
-        )
-        let writeStarted = Pending<Void>.signal()
-        let releaseWrite = Pending<Void>.signal()
-        provider.writeHandler = { _, _ in
-            await writeStarted.fulfill()
-            try await releaseWrite.wait()
+        try await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test")
+            let logger = BackupEventLoggerMock()
+            let sut = try await makeSUT(
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+                backupEventLogger: logger,
+            )
+            let writeStarted = Pending<Void>.signal()
+            let releaseWrite = Pending<Void>.signal()
+            provider.writeHandler = { _, _ in
+                await writeStarted.fulfill()
+                try await releaseWrite.wait()
+            }
+            let backup = Task { await sut.forceBackup() }
+            try await writeStarted.wait()
+
+            // The erase locks the session, then forgets the settings.
+            storage.open(nil)
+            await sut.forgetConfiguration()
+            await releaseWrite.fulfill()
+            await backup.value
+            provider.writeHandler = nil
+            await sut.triggerBackupIfNeeded()
+
+            #expect(provider.writeCallCount == 1)
+            #expect(provider.events.last == "clear")
+            #expect(logger.exportedToAutoBackupCallCount == 0)
+            #expect(storage.saved[0] == .backingUp(providerConfig: "first"))
+            #expect(sut.configuration == AutoBackupConfiguration())
+            #expect(sut.status == .disabled)
         }
-        let backup = Task { await sut.forceBackup() }
-        try await writeStarted.wait()
-
-        // The erase locks the session, then forgets the settings.
-        storage.open(nil)
-        await sut.forgetConfiguration()
-        await releaseWrite.fulfill()
-        await backup.value
-        provider.writeHandler = nil
-        await sut.triggerBackupIfNeeded()
-
-        #expect(provider.writeCallCount == 1)
-        #expect(provider.events.last == "clear")
-        #expect(logger.exportedToAutoBackupCallCount == 0)
-        #expect(storage.saved[0] == .backingUp(providerConfig: "first"))
-        #expect(sut.configuration == AutoBackupConfiguration())
-        #expect(sut.status == .disabled)
     }
 
     // MARK: - Set Enabled
 
-    @Test @LeakTracked
+    @Test
     func setEnabled_updatesConfiguration() async throws {
-        let sut = try makeSUT()
+        try await withLeakTracking {
+            let sut = try makeSUT()
 
-        await sut.setEnabled(true)
+            await sut.setEnabled(true)
 
-        #expect(sut.configuration.isEnabled == true)
+            #expect(sut.configuration.isEnabled == true)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func setEnabled_false_setsStatusToDisabled() async throws {
-        let sut = try makeSUT()
-        await sut.setEnabled(true)
+        try await withLeakTracking {
+            let sut = try makeSUT()
+            await sut.setEnabled(true)
 
-        await sut.setEnabled(false)
+            await sut.setEnabled(false)
 
-        #expect(sut.status == .disabled)
+            #expect(sut.status == .disabled)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func setEnabled_true_setsStatusToIdle_whenNoLastBackup() async throws {
-        let provider = BackupStorageProviderStub(id: "test", isConfigured: false)
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", isConfigured: false)
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
 
-        await sut.setEnabled(true)
+            await sut.setEnabled(true)
 
-        #expect(sut.status == .idle)
+            #expect(sut.status == .idle)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func setEnabled_persistsToDefaults() async throws {
-        let defaults = try testUserDefaults()
-        let sut = try makeSUT(defaults: defaults)
+        try await withLeakTracking {
+            let defaults = try testUserDefaults()
+            let sut = try makeSUT(defaults: defaults)
 
-        await sut.setEnabled(true)
+            await sut.setEnabled(true)
 
-        let wrappedDefaults = Defaults(userDefaults: defaults)
-        let saved = wrappedDefaults.get(for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
-        #expect(saved?.isEnabled == true)
+            let wrappedDefaults = Defaults(userDefaults: defaults)
+            let saved = wrappedDefaults
+                .get(for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
+            #expect(saved?.isEnabled == true)
+        }
     }
 
     // MARK: - Select Provider
 
-    @Test @LeakTracked
+    @Test
     func selectProvider_updatesConfiguration() async throws {
-        let provider = BackupStorageProviderStub(id: "icloud")
-        let sut = try makeSUT(providers: [provider])
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "icloud")
+            let sut = try makeSUT(providers: [provider])
 
-        await sut.selectProvider(id: "icloud")
+            await sut.selectProvider(id: "icloud")
 
-        #expect(sut.configuration.providerID == "icloud")
-        #expect(sut.selectedProvider?.id == "icloud")
+            #expect(sut.configuration.providerID == "icloud")
+            #expect(sut.selectedProvider?.id == "icloud")
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func selectedProvider_returnsNil_whenNoProviderSelected() throws {
-        let sut = try makeSUT()
+        try withLeakTracking {
+            let sut = try makeSUT()
 
-        #expect(sut.selectedProvider == nil)
+            #expect(sut.selectedProvider == nil)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func selectedProvider_returnsNil_whenProviderIDDoesNotMatch() throws {
-        let provider = BackupStorageProviderStub(id: "icloud")
-        let sut = try makeSUT(providers: [provider])
+        try withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "icloud")
+            let sut = try makeSUT(providers: [provider])
 
-        #expect(sut.selectedProvider == nil)
+            #expect(sut.selectedProvider == nil)
+        }
     }
 
     // MARK: - Set Retention
 
-    @Test @LeakTracked
+    @Test
     func setRetention_updatesConfiguration() async throws {
-        let sut = try makeSUT()
+        try await withLeakTracking {
+            let sut = try makeSUT()
 
-        await sut.setRetention(.year1)
+            await sut.setRetention(.year1)
 
-        #expect(sut.configuration.retentionDays == .year1)
+            #expect(sut.configuration.retentionDays == .year1)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func setRetention_persistsToDefaults() async throws {
-        let defaults = try testUserDefaults()
-        let sut = try makeSUT(defaults: defaults)
+        try await withLeakTracking {
+            let defaults = try testUserDefaults()
+            let sut = try makeSUT(defaults: defaults)
 
-        await sut.setRetention(.days7)
+            await sut.setRetention(.days7)
 
-        let wrappedDefaults = Defaults(userDefaults: defaults)
-        let saved = wrappedDefaults.get(for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
-        #expect(saved?.retentionDays == .days7)
+            let wrappedDefaults = Defaults(userDefaults: defaults)
+            let saved = wrappedDefaults
+                .get(for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
+            #expect(saved?.retentionDays == .days7)
+        }
     }
 
     // MARK: - Available Providers
 
-    @Test @LeakTracked
+    @Test
     func availableProviders_returnsInjectedProviders() throws {
-        let providers = [
-            BackupStorageProviderStub(id: "a"),
-            BackupStorageProviderStub(id: "b"),
-        ]
-        let sut = try makeSUT(providers: providers)
+        try withLeakTracking {
+            let providers = [
+                BackupStorageProviderStub(id: "a"),
+                BackupStorageProviderStub(id: "b"),
+            ]
+            let sut = try makeSUT(providers: providers)
 
-        #expect(sut.availableProviders.count == 2)
-        #expect(sut.availableProviders.map(\.id) == ["a", "b"])
+            #expect(sut.availableProviders.count == 2)
+            #expect(sut.availableProviders.map(\.id) == ["a", "b"])
+        }
     }
 
     // MARK: - Trigger Backup If Needed
 
-    @Test @LeakTracked
+    @Test
     func triggerBackupIfNeeded_doesNothing_whenDisabled() async throws {
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
 
-        await sut.triggerBackupIfNeeded()
+            await sut.triggerBackupIfNeeded()
 
-        #expect(provider.writeCallCount == 0)
-    }
-
-    @Test @LeakTracked
-    func triggerBackupIfNeeded_doesNothing_whenNoProviderSelected() async throws {
-        let sut = try makeSUT()
-        await sut.setEnabled(true)
-
-        await sut.triggerBackupIfNeeded()
-
-        #expect(sut.status == .idle)
-    }
-
-    @Test @LeakTracked
-    func triggerBackupIfNeeded_doesNothing_whenProviderNotConfigured() async throws {
-        let provider = BackupStorageProviderStub(id: "test", isConfigured: false)
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
-        await sut.setEnabled(true)
-
-        await sut.triggerBackupIfNeeded()
-
-        #expect(provider.writeCallCount == 0)
-    }
-
-    @Test @LeakTracked
-    func triggerBackupIfNeeded_runsAfterKillphraseDeletionChangesHash() async throws {
-        let provider = BackupStorageProviderStub(id: "test")
-        let store = VaultStoreStub()
-        let killphraseDeleter = VaultStoreKillphraseDeleterMock()
-        let dataModel = anyVaultDataModel(vaultStore: store, vaultKillphraseDeleter: killphraseDeleter)
-        try await dataModel.store(backupPassword: anyBackupPassword())
-        await dataModel.setup()
-        let sut = try makeSUT(providers: [provider], dataModel: dataModel)
-        await Task.yield()
-        await sut.setEnabled(true)
-        await sut.selectProvider(id: "test")
-        // Take a backup so lastBackupHash matches the current payload hash.
-        await sut.forceBackup()
-        #expect(provider.writeCallCount == 1)
-
-        // Killphrase fires: the store's contents change out from under
-        // the model, and the payload hash must be refreshed on that path
-        // or this trigger compares the stale hash and skips — leaving the
-        // killed items recoverable from the newest backup.
-        killphraseDeleter.deleteItemsHandler = { _, _ in true }
-        dataModel.itemsSearchQuery = "kill phrase"
-        store.exportVaultHandler = { userDescription in
-            .init(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
+            #expect(provider.writeCallCount == 0)
         }
-        await dataModel.reloadItems()
-
-        await sut.triggerBackupIfNeeded()
-
-        #expect(provider.writeCallCount == 2)
     }
 
-    @Test @LeakTracked
+    @Test
+    func triggerBackupIfNeeded_doesNothing_whenNoProviderSelected() async throws {
+        try await withLeakTracking {
+            let sut = try makeSUT()
+            await sut.setEnabled(true)
+
+            await sut.triggerBackupIfNeeded()
+
+            #expect(sut.status == .idle)
+        }
+    }
+
+    @Test
+    func triggerBackupIfNeeded_doesNothing_whenProviderNotConfigured() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", isConfigured: false)
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
+            await sut.setEnabled(true)
+
+            await sut.triggerBackupIfNeeded()
+
+            #expect(provider.writeCallCount == 0)
+        }
+    }
+
+    @Test
+    func triggerBackupIfNeeded_runsAfterKillphraseDeletionChangesHash() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let store = VaultStoreStub()
+            let killphraseDeleter = VaultStoreKillphraseDeleterMock()
+            let dataModel = anyVaultDataModel(vaultStore: store, vaultKillphraseDeleter: killphraseDeleter)
+            try await dataModel.store(backupPassword: anyBackupPassword())
+            await dataModel.setup()
+            let sut = try makeSUT(providers: [provider], dataModel: dataModel)
+            await Task.yield()
+            await sut.setEnabled(true)
+            await sut.selectProvider(id: "test")
+            // Take a backup so lastBackupHash matches the current payload hash.
+            await sut.forceBackup()
+            #expect(provider.writeCallCount == 1)
+
+            // Killphrase fires: the store's contents change out from under
+            // the model, and the payload hash must be refreshed on that path
+            // or this trigger compares the stale hash and skips — leaving the
+            // killed items recoverable from the newest backup.
+            killphraseDeleter.deleteItemsHandler = { _, _ in true }
+            dataModel.itemsSearchQuery = "kill phrase"
+            store.exportVaultHandler = { userDescription in
+                .init(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
+            }
+            await dataModel.reloadItems()
+
+            await sut.triggerBackupIfNeeded()
+
+            #expect(provider.writeCallCount == 2)
+        }
+    }
+
+    @Test
     func triggerBackupIfNeeded_reportsAutomaticRun() async throws {
-        let clock = EpochClockMock(currentTime: 200)
-        let provider = BackupStorageProviderStub(id: "test")
-        let dataModel = anyVaultDataModel()
-        try await dataModel.store(backupPassword: anyBackupPassword())
-        await dataModel.setup()
-        let sut = try makeSUT(clock: clock, providers: [provider], dataModel: dataModel)
-        await Task.yield()
-        await sut.setRetention(.forever)
-        await sut.selectProvider(id: "test")
-        var statuses = [AutoBackupStatus]()
-        var bag = Set<AnyCancellable>()
-        sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 200)
+            let provider = BackupStorageProviderStub(id: "test")
+            let dataModel = anyVaultDataModel()
+            try await dataModel.store(backupPassword: anyBackupPassword())
+            await dataModel.setup()
+            let sut = try makeSUT(clock: clock, providers: [provider], dataModel: dataModel)
+            await Task.yield()
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+            var statuses = [AutoBackupStatus]()
+            var bag = Set<AnyCancellable>()
+            sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
 
-        await sut.setEnabled(true)
+            await sut.setEnabled(true)
 
-        let runs = statuses.compactMap(backupRun)
-        #expect(runs.isNotEmpty)
-        #expect(runs.allSatisfy { $0.trigger == .automatic && $0.startedAt == clock.currentDate })
+            let runs = statuses.compactMap(backupRun)
+            #expect(runs.isNotEmpty)
+            #expect(runs.allSatisfy { $0.trigger == .automatic && $0.startedAt == clock.currentDate })
+        }
     }
 
     // MARK: - Force Backup
 
-    @Test @LeakTracked
+    @Test
     func forceBackup_setsErrorStatus_whenNoProviderSelected() async throws {
-        let sut = try makeSUT()
-
-        await sut.forceBackup()
-
-        #expect(sut.status == .error(.noProviderSelected))
-    }
-
-    @Test @LeakTracked
-    func forceBackup_setsErrorStatus_whenProviderNotConfigured() async throws {
-        let provider = BackupStorageProviderStub(id: "test", isConfigured: false)
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
-
-        await sut.forceBackup()
-
-        #expect(sut.status == .error(.providerNotConfigured))
-    }
-
-    @Test @LeakTracked
-    func forceBackup_setsErrorStatus_whenProviderNotAvailable() async throws {
-        let provider = BackupStorageProviderStub(id: "test", isAvailable: false)
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
-
-        await sut.forceBackup()
-
-        #expect(sut.status == .error(.providerUnavailable(reason: "Provider is not available")))
-    }
-
-    @Test @LeakTracked
-    func forceBackup_setsErrorStatus_whenBackupPasswordNotSet() async throws {
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
-
-        await sut.forceBackup()
-
-        #expect(sut.status == .error(.backupPasswordNotSet))
-    }
-
-    @Test @LeakTracked
-    func forceBackup_writesPDFUpdatesConfigurationAndLogsEvent() async throws {
-        let clock = EpochClockMock(currentTime: 100)
-        let provider = BackupStorageProviderStub(id: "test")
-        let store = VaultStoreStub()
-        var exportDescriptions: [String] = []
-        store.exportVaultHandler = { userDescription in
-            exportDescriptions.append(userDescription)
-            return .init(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
-        }
-        let dataModel = anyVaultDataModel(vaultStore: store)
-        try await dataModel.store(backupPassword: anyBackupPassword())
-        await dataModel.setup()
-        let expectedHash = try #require(dataModel.currentPayloadHash)
-        let logger = BackupEventLoggerMock()
-        let sut = try makeSUT(
-            clock: clock,
-            providers: [provider],
-            dataModel: dataModel,
-            backupEventLogger: logger,
-        )
-        await Task.yield()
-        await sut.setRetention(.forever)
-        await sut.selectProvider(id: "test")
-
-        await confirmation("Auto-backup event logged", expectedCount: 1) { confirmLog in
-            logger.exportedToAutoBackupHandler = { date, hash, providerID, _ in
-                #expect(date == clock.currentDate)
-                #expect(hash == expectedHash)
-                #expect(providerID == "test")
-                confirmLog()
-            }
+        try await withLeakTracking {
+            let sut = try makeSUT()
 
             await sut.forceBackup()
-        }
 
-        let written = try #require(provider.writtenData.first)
-        let timestamp = VaultDateFormatter(timezone: .current).formatForFileName(date: clock.currentDate)
-        #expect(provider.writeCallCount == 1)
-        #expect(written.filename == "vault-auto-backup-\(timestamp).pdf")
-        #expect(written.data.isNotEmpty)
-        #expect(sut.configuration.lastBackupHash == expectedHash.value.base64EncodedString())
-        #expect(sut.configuration.lastBackupDate == clock.currentDate)
-        #expect(sut.status == .completed(clock.currentDate))
-        #expect(logger.exportedToAutoBackupCallCount == 1)
-        // Kept forever, so it only looked for files that are gone.
-        #expect(provider.listBackupsCallCount == 1)
-        #expect(provider.deletedFilenames.isEmpty)
-        #expect(exportDescriptions == ["", "Auto-backup"])
+            #expect(sut.status == .error(.noProviderSelected))
+        }
     }
 
-    @Test @LeakTracked
-    func forceBackup_publishesOrderedProgressEndingInCompleted() async throws {
-        let clock = EpochClockMock(currentTime: 100)
-        let provider = BackupStorageProviderStub(id: "test")
-        let dataModel = anyVaultDataModel()
-        try await dataModel.store(backupPassword: anyBackupPassword())
-        await dataModel.setup()
-        let sut = try makeSUT(clock: clock, providers: [provider], dataModel: dataModel)
-        await Task.yield()
-        await sut.setRetention(.forever)
-        await sut.selectProvider(id: "test")
-        var statuses = [AutoBackupStatus]()
-        var bag = Set<AnyCancellable>()
-        sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
+    @Test
+    func forceBackup_setsErrorStatus_whenProviderNotConfigured() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", isConfigured: false)
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
 
-        await sut.forceBackup()
+            await sut.forceBackup()
 
-        let runs = statuses.compactMap(backupRun)
-        let progress = runs.map(\.progress)
-        #expect(statuses.first == .backingUp(.init(trigger: .manual, startedAt: clock.currentDate)))
-        #expect(runs.allSatisfy { $0.trigger == .manual && $0.startedAt == clock.currentDate })
-        #expect(statuses.last == .completed(clock.currentDate))
-        #expect(statuses.count == progress.count + 1, "Only progress precedes completion")
-        let fractions = progress.map(\.fractionCompleted)
-        #expect(fractions == fractions.sorted(), "Progress never goes backwards")
-        #expect(progress.contains(.init(phase: .rendering, phaseFraction: 1)), "Rendering is reported complete")
-        #expect(progress.last == .init(phase: .saving), "Saving is the final phase")
+            #expect(sut.status == .error(.providerNotConfigured))
+        }
     }
 
-    @Test @LeakTracked
-    func forceBackup_whileBackupInFlight_runsSequentially() async throws {
-        let provider = BackupStorageProviderStub(id: "test")
-        let dataModel = anyVaultDataModel()
-        try await dataModel.store(backupPassword: anyBackupPassword())
-        await dataModel.setup()
-        let sut = try makeSUT(providers: [provider], dataModel: dataModel)
-        await Task.yield()
-        await sut.setRetention(.forever)
-        await sut.selectProvider(id: "test")
-        let firstWriteStarted = Pending<Void>.signal()
-        let releaseFirstWrite = Pending<Void>.signal()
-        provider.writeHandler = { _, _ in
-            await firstWriteStarted.fulfill()
-            try await releaseFirstWrite.wait()
+    @Test
+    func forceBackup_setsErrorStatus_whenProviderNotAvailable() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", isAvailable: false)
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
+
+            await sut.forceBackup()
+
+            #expect(sut.status == .error(.providerUnavailable(reason: "Provider is not available")))
         }
+    }
 
-        var statuses = [AutoBackupStatus]()
-        var bag = Set<AnyCancellable>()
-        sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
+    @Test
+    func forceBackup_setsErrorStatus_whenBackupPasswordNotSet() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
 
-        let first = Task { await sut.forceBackup() }
-        try await firstWriteStarted.wait()
-        provider.writeHandler = nil
-        let second = Task { await sut.forceBackup() }
-        // Give the second backup every chance to run ahead of the first if it were allowed to.
-        try await Task.sleep(for: .milliseconds(100))
-        await releaseFirstWrite.fulfill()
-        await first.value
-        await second.value
+            await sut.forceBackup()
 
-        #expect(provider.writeCallCount == 2)
-        let starts = statuses.indices.filter { backupRun(statuses[$0])?.progress == .starting }
-        let completions = statuses.indices.filter {
-            if case .completed = statuses[$0] {
-                true
-            } else {
-                false
+            #expect(sut.status == .error(.backupPasswordNotSet))
+        }
+    }
+
+    @Test
+    func forceBackup_writesPDFUpdatesConfigurationAndLogsEvent() async throws {
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 100)
+            let provider = BackupStorageProviderStub(id: "test")
+            let store = VaultStoreStub()
+            var exportDescriptions: [String] = []
+            store.exportVaultHandler = { userDescription in
+                exportDescriptions.append(userDescription)
+                return .init(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
             }
+            let dataModel = anyVaultDataModel(vaultStore: store)
+            try await dataModel.store(backupPassword: anyBackupPassword())
+            await dataModel.setup()
+            let expectedHash = try #require(dataModel.currentPayloadHash)
+            let logger = BackupEventLoggerMock()
+            let sut = try makeSUT(
+                clock: clock,
+                providers: [provider],
+                dataModel: dataModel,
+                backupEventLogger: logger,
+            )
+            await Task.yield()
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+
+            await confirmation("Auto-backup event logged", expectedCount: 1) { confirmLog in
+                logger.exportedToAutoBackupHandler = { date, hash, providerID, _ in
+                    #expect(date == clock.currentDate)
+                    #expect(hash == expectedHash)
+                    #expect(providerID == "test")
+                    confirmLog()
+                }
+
+                await sut.forceBackup()
+            }
+
+            let written = try #require(provider.writtenData.first)
+            let timestamp = VaultDateFormatter(timezone: .current).formatForFileName(date: clock.currentDate)
+            #expect(provider.writeCallCount == 1)
+            #expect(written.filename == "vault-auto-backup-\(timestamp).pdf")
+            #expect(written.data.isNotEmpty)
+            #expect(sut.configuration.lastBackupHash == expectedHash.value.base64EncodedString())
+            #expect(sut.configuration.lastBackupDate == clock.currentDate)
+            #expect(sut.status == .completed(clock.currentDate))
+            #expect(logger.exportedToAutoBackupCallCount == 1)
+            // Kept forever, so it only looked for files that are gone.
+            #expect(provider.listBackupsCallCount == 1)
+            #expect(provider.deletedFilenames.isEmpty)
+            #expect(exportDescriptions == ["", "Auto-backup"])
         }
-        #expect(starts.count == 2)
-        #expect(completions.count == 2)
-        #expect(
-            try #require(completions.first) < #require(starts.last),
-            "Second backup starts only after the first completes",
-        )
     }
 
-    @Test @LeakTracked
-    func triggerBackupIfNeeded_whileBackupInFlight_rechecksHashAfterItFinishes() async throws {
-        let provider = BackupStorageProviderStub(id: "test")
-        let dataModel = anyVaultDataModel()
-        try await dataModel.store(backupPassword: anyBackupPassword())
-        await dataModel.setup()
-        let sut = try makeSUT(providers: [provider], dataModel: dataModel)
-        await Task.yield()
-        await sut.setEnabled(true)
-        await sut.setRetention(.forever)
-        await sut.selectProvider(id: "test")
-        let firstWriteStarted = Pending<Void>.signal()
-        let releaseFirstWrite = Pending<Void>.signal()
-        provider.writeHandler = { _, _ in
-            await firstWriteStarted.fulfill()
-            try await releaseFirstWrite.wait()
+    @Test
+    func forceBackup_publishesOrderedProgressEndingInCompleted() async throws {
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 100)
+            let provider = BackupStorageProviderStub(id: "test")
+            let dataModel = anyVaultDataModel()
+            try await dataModel.store(backupPassword: anyBackupPassword())
+            await dataModel.setup()
+            let sut = try makeSUT(clock: clock, providers: [provider], dataModel: dataModel)
+            await Task.yield()
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+            var statuses = [AutoBackupStatus]()
+            var bag = Set<AnyCancellable>()
+            sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
+
+            await sut.forceBackup()
+
+            let runs = statuses.compactMap(backupRun)
+            let progress = runs.map(\.progress)
+            #expect(statuses.first == .backingUp(.init(trigger: .manual, startedAt: clock.currentDate)))
+            #expect(runs.allSatisfy { $0.trigger == .manual && $0.startedAt == clock.currentDate })
+            #expect(statuses.last == .completed(clock.currentDate))
+            #expect(statuses.count == progress.count + 1, "Only progress precedes completion")
+            let fractions = progress.map(\.fractionCompleted)
+            #expect(fractions == fractions.sorted(), "Progress never goes backwards")
+            #expect(progress.contains(.init(phase: .rendering, phaseFraction: 1)), "Rendering is reported complete")
+            #expect(progress.last == .init(phase: .saving), "Saving is the final phase")
         }
+    }
 
-        let first = Task { await sut.forceBackup() }
-        try await firstWriteStarted.wait()
-        provider.writeHandler = nil
-        let second = Task { await sut.triggerBackupIfNeeded() }
-        // Give the trigger every chance to run ahead of the first backup if it were allowed to.
-        try await Task.sleep(for: .milliseconds(100))
-        await releaseFirstWrite.fulfill()
-        await first.value
-        await second.value
+    @Test
+    func forceBackup_whileBackupInFlight_runsSequentially() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let dataModel = anyVaultDataModel()
+            try await dataModel.store(backupPassword: anyBackupPassword())
+            await dataModel.setup()
+            let sut = try makeSUT(providers: [provider], dataModel: dataModel)
+            await Task.yield()
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+            let firstWriteStarted = Pending<Void>.signal()
+            let releaseFirstWrite = Pending<Void>.signal()
+            provider.writeHandler = { _, _ in
+                await firstWriteStarted.fulfill()
+                try await releaseFirstWrite.wait()
+            }
 
-        #expect(provider.writeCallCount == 1, "Nothing changed while the first backup ran, so no second backup")
+            var statuses = [AutoBackupStatus]()
+            var bag = Set<AnyCancellable>()
+            sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
+
+            let first = Task { await sut.forceBackup() }
+            try await firstWriteStarted.wait()
+            provider.writeHandler = nil
+            let second = Task { await sut.forceBackup() }
+            // Give the second backup every chance to run ahead of the first if it were allowed to.
+            try await Task.sleep(for: .milliseconds(100))
+            await releaseFirstWrite.fulfill()
+            await first.value
+            await second.value
+
+            #expect(provider.writeCallCount == 2)
+            let starts = statuses.indices.filter { backupRun(statuses[$0])?.progress == .starting }
+            let completions = statuses.indices.filter {
+                if case .completed = statuses[$0] {
+                    true
+                } else {
+                    false
+                }
+            }
+            #expect(starts.count == 2)
+            #expect(completions.count == 2)
+            #expect(
+                try #require(completions.first) < #require(starts.last),
+                "Second backup starts only after the first completes",
+            )
+        }
+    }
+
+    @Test
+    func triggerBackupIfNeeded_whileBackupInFlight_rechecksHashAfterItFinishes() async throws {
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let dataModel = anyVaultDataModel()
+            try await dataModel.store(backupPassword: anyBackupPassword())
+            await dataModel.setup()
+            let sut = try makeSUT(providers: [provider], dataModel: dataModel)
+            await Task.yield()
+            await sut.setEnabled(true)
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+            let firstWriteStarted = Pending<Void>.signal()
+            let releaseFirstWrite = Pending<Void>.signal()
+            provider.writeHandler = { _, _ in
+                await firstWriteStarted.fulfill()
+                try await releaseFirstWrite.wait()
+            }
+
+            let first = Task { await sut.forceBackup() }
+            try await firstWriteStarted.wait()
+            provider.writeHandler = nil
+            let second = Task { await sut.triggerBackupIfNeeded() }
+            // Give the trigger every chance to run ahead of the first backup if it were allowed to.
+            try await Task.sleep(for: .milliseconds(100))
+            await releaseFirstWrite.fulfill()
+            await first.value
+            await second.value
+
+            #expect(provider.writeCallCount == 1, "Nothing changed while the first backup ran, so no second backup")
+        }
     }
 
     // MARK: - Cleanup Old Backups
 
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_doesNothing_whenRetentionIsForever() async throws {
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = try makeSUT(providers: [provider])
-        await sut.selectProvider(id: "test")
-        await sut.setRetention(.forever)
+        try await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try makeSUT(providers: [provider])
+            await sut.selectProvider(id: "test")
+            await sut.setRetention(.forever)
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.listBackupsCallCount == 0)
+            #expect(provider.listBackupsCallCount == 0)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_doesNothing_whenNoProviderSelected() async throws {
-        let sut = try makeSUT()
+        try await withLeakTracking {
+            let sut = try makeSUT()
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(sut.status == .disabled)
+            #expect(sut.status == .disabled)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_deletesOldBackups() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "old.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
-            BackupFileInfo(filename: "new.pdf", createdDate: Date(timeIntervalSince1970: 99 * 86400), size: 100),
-        ])
-        let defaults = try testUserDefaults()
-        try await Defaults(userDefaults: defaults).saveAutoBackupConfiguration(
-            .written(["old.pdf", "new.pdf"]),
-            for: 0,
-        )
-        let sut = try makeSUT(clock: clock, defaults: defaults, providers: [provider])
-        // Set retention before selecting provider to avoid cleanup running during setRetention
-        await sut.setRetention(.days30)
-        await sut.selectProvider(id: "test")
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "old.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
+                BackupFileInfo(filename: "new.pdf", createdDate: Date(timeIntervalSince1970: 99 * 86400), size: 100),
+            ])
+            let defaults = try testUserDefaults()
+            try await Defaults(userDefaults: defaults).saveAutoBackupConfiguration(
+                .written(["old.pdf", "new.pdf"]),
+                for: 0,
+            )
+            let sut = try makeSUT(clock: clock, defaults: defaults, providers: [provider])
+            // Set retention before selecting provider to avoid cleanup running during setRetention
+            await sut.setRetention(.days30)
+            await sut.selectProvider(id: "test")
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames == ["old.pdf"])
-        #expect(sut.configuration.backupFilenames == ["new.pdf"])
+            #expect(provider.deletedFilenames == ["old.pdf"])
+            #expect(sut.configuration.backupFilenames == ["new.pdf"])
+        }
     }
 
     /// A backup is only made after the vault changes, so a shorter retention can find every backup past it. The
     /// newest this vault recorded making stays, however old; the older ones go.
-    @Test @LeakTracked
+    @Test
     func setRetention_withNoNewerBackup_keepsTheNewestAndDeletesTheRestPastIt() async throws {
-        let day: Double = 86400
-        let clock = EpochClockMock(currentTime: 100 * day)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "oldest.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
-            BackupFileInfo(filename: "newest.pdf", createdDate: Date(timeIntervalSince1970: 50 * day), size: 100),
-            BackupFileInfo(filename: "older.pdf", createdDate: Date(timeIntervalSince1970: 10 * day), size: 100),
-        ])
-        let storage = TwoVaultConfigurationStorage(first: .written(["oldest.pdf", "older.pdf", "newest.pdf"]))
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let day: Double = 86400
+            let clock = EpochClockMock(currentTime: 100 * day)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "oldest.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
+                BackupFileInfo(filename: "newest.pdf", createdDate: Date(timeIntervalSince1970: 50 * day), size: 100),
+                BackupFileInfo(filename: "older.pdf", createdDate: Date(timeIntervalSince1970: 10 * day), size: 100),
+            ])
+            let storage = TwoVaultConfigurationStorage(first: .written(["oldest.pdf", "older.pdf", "newest.pdf"]))
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.selectProvider(id: "test")
 
-        await sut.setRetention(.days7)
+            await sut.setRetention(.days7)
 
-        #expect(provider.deletedFilenames == ["oldest.pdf", "older.pdf"])
-        #expect(provider.files.map(\.filename) == ["newest.pdf"])
-        #expect(storage.saved[0].backupFilenames == ["newest.pdf"])
+            #expect(provider.deletedFilenames == ["oldest.pdf", "older.pdf"])
+            #expect(provider.files.map(\.filename) == ["newest.pdf"])
+            #expect(storage.saved[0].backupFilenames == ["newest.pdf"])
+        }
     }
 
     /// With only one backup, however far past the retention, it's kept.
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_keepsTheOnlyBackupHoweverOld() async throws {
-        let clock = EpochClockMock(currentTime: 1000 * 86400)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "only.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
-        ])
-        let storage = TwoVaultConfigurationStorage(first: .written(["only.pdf"]))
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.setRetention(.days7)
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 1000 * 86400)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "only.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
+            ])
+            let storage = TwoVaultConfigurationStorage(first: .written(["only.pdf"]))
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.setRetention(.days7)
+            await sut.selectProvider(id: "test")
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames.isEmpty)
-        #expect(storage.saved[0].backupFilenames == ["only.pdf"])
+            #expect(provider.deletedFilenames.isEmpty)
+            #expect(storage.saved[0].backupFilenames == ["only.pdf"])
+        }
     }
 
     /// Cleaning up after a backup keeps the one just made, and those still within the retention, and deletes the
     /// rest.
-    @Test @LeakTracked
+    @Test
     func forceBackup_thenCleanup_keepsTheNewBackupAndDeletesOlderOnesByRetention() async throws {
-        let day: Double = 86400
-        let clock = EpochClockMock(currentTime: 100 * day)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "old.pdf", createdDate: Date(timeIntervalSince1970: 60 * day), size: 100),
-            BackupFileInfo(filename: "recent.pdf", createdDate: Date(timeIntervalSince1970: 95 * day), size: 100),
-        ])
-        provider.clock = clock
-        var configuration = AutoBackupConfiguration.backingUp(providerConfig: "folder", retention: .days30)
-        configuration.backupFilenames = ["old.pdf", "recent.pdf"]
-        let storage = TwoVaultConfigurationStorage(first: configuration)
-        let sut = try await makeSUT(clock: clock, storage: storage, providers: [provider], dataModel: readyDataModel())
-        let newFile = Self.filename(at: clock)
+        try await withLeakTracking {
+            let day: Double = 86400
+            let clock = EpochClockMock(currentTime: 100 * day)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "old.pdf", createdDate: Date(timeIntervalSince1970: 60 * day), size: 100),
+                BackupFileInfo(filename: "recent.pdf", createdDate: Date(timeIntervalSince1970: 95 * day), size: 100),
+            ])
+            provider.clock = clock
+            var configuration = AutoBackupConfiguration.backingUp(providerConfig: "folder", retention: .days30)
+            configuration.backupFilenames = ["old.pdf", "recent.pdf"]
+            let storage = TwoVaultConfigurationStorage(first: configuration)
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+            )
+            let newFile = Self.filename(at: clock)
 
-        await sut.forceBackup()
+            await sut.forceBackup()
 
-        #expect(provider.deletedFilenames == ["old.pdf"])
-        #expect(provider.files.map(\.filename) == ["recent.pdf", newFile])
-        #expect(storage.saved[0].backupFilenames == ["recent.pdf", newFile])
+            #expect(provider.deletedFilenames == ["old.pdf"])
+            #expect(provider.files.map(\.filename) == ["recent.pdf", newFile])
+            #expect(storage.saved[0].backupFilenames == ["recent.pdf", newFile])
+        }
     }
 
     /// Only the files this vault's auto-backup wrote: never another vault's, one from before they were recorded,
     /// or one the user put there, however old (MANIFESTO C10).
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_deletesOnlyTheFilesThisVaultWrote() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let old = Date(timeIntervalSince1970: 0)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "mine.pdf", createdDate: old, size: 100),
-            BackupFileInfo(filename: "my-newest.pdf", createdDate: Date(timeIntervalSince1970: 99 * 86400), size: 100),
-            BackupFileInfo(filename: "another-vaults.pdf", createdDate: old, size: 100),
-            BackupFileInfo(filename: "the-users.pdf", createdDate: old, size: 100),
-        ])
-        let storage = TwoVaultConfigurationStorage(
-            first: .written(["mine.pdf", "my-newest.pdf"]),
-            second: .written(["another-vaults.pdf"]),
-        )
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.setRetention(.days30)
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let old = Date(timeIntervalSince1970: 0)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "mine.pdf", createdDate: old, size: 100),
+                BackupFileInfo(
+                    filename: "my-newest.pdf",
+                    createdDate: Date(timeIntervalSince1970: 99 * 86400),
+                    size: 100,
+                ),
+                BackupFileInfo(filename: "another-vaults.pdf", createdDate: old, size: 100),
+                BackupFileInfo(filename: "the-users.pdf", createdDate: old, size: 100),
+            ])
+            let storage = TwoVaultConfigurationStorage(
+                first: .written(["mine.pdf", "my-newest.pdf"]),
+                second: .written(["another-vaults.pdf"]),
+            )
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.setRetention(.days30)
+            await sut.selectProvider(id: "test")
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames == ["mine.pdf"])
-        #expect(storage.saved[0].backupFilenames == ["my-newest.pdf"])
-        #expect(storage.saved[1].backupFilenames == ["another-vaults.pdf"])
+            #expect(provider.deletedFilenames == ["mine.pdf"])
+            #expect(storage.saved[0].backupFilenames == ["my-newest.pdf"])
+            #expect(storage.saved[1].backupFilenames == ["another-vaults.pdf"])
+        }
     }
 
     /// A file it wrote that isn't there any more, because the user deleted it, is forgotten.
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_forgetsFilesThatAreGone() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "kept.pdf", createdDate: Date(timeIntervalSince1970: 99 * 86400), size: 100),
-        ])
-        let storage = TwoVaultConfigurationStorage(
-            first: .written(["gone.pdf", "kept.pdf"]),
-        )
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.setRetention(.days30)
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "kept.pdf", createdDate: Date(timeIntervalSince1970: 99 * 86400), size: 100),
+            ])
+            let storage = TwoVaultConfigurationStorage(
+                first: .written(["gone.pdf", "kept.pdf"]),
+            )
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.setRetention(.days30)
+            await sut.selectProvider(id: "test")
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames.isEmpty)
-        #expect(storage.saved[0].backupFilenames == ["kept.pdf"])
+            #expect(provider.deletedFilenames.isEmpty)
+            #expect(storage.saved[0].backupFilenames == ["kept.pdf"])
+        }
     }
 
     /// A file that isn't listed is only forgotten once the provider says it's gone. One only in iCloud for now isn't
     /// listed, but it's there, and still to be cleaned up.
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_keepsAFileThatIsOnlyInTheCloud() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let provider = BackupStorageProviderStub(id: "test")
-        provider.filesOnlyInTheCloud = ["evicted.pdf"]
-        let storage = TwoVaultConfigurationStorage(first: .written(["evicted.pdf", "gone.pdf"]))
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.setRetention(.days30)
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let provider = BackupStorageProviderStub(id: "test")
+            provider.filesOnlyInTheCloud = ["evicted.pdf"]
+            let storage = TwoVaultConfigurationStorage(first: .written(["evicted.pdf", "gone.pdf"]))
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.setRetention(.days30)
+            await sut.selectProvider(id: "test")
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(storage.saved[0].backupFilenames == ["evicted.pdf"])
-        #expect(provider.deletedFilenames.isEmpty)
+            #expect(storage.saved[0].backupFilenames == ["evicted.pdf"])
+            #expect(provider.deletedFilenames.isEmpty)
+        }
     }
 
     /// Kept forever, nothing is deleted, but files that are gone are forgotten, so the list doesn't grow without end.
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_keepingBackupsForever_deletesNothingButForgetsFilesThatAreGone() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "old.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
-        ])
-        let storage = TwoVaultConfigurationStorage(first: .written(["old.pdf", "gone.pdf"]))
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.setRetention(.forever)
-        await sut.selectProvider(id: "test")
-        let status = sut.status
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "old.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
+            ])
+            let storage = TwoVaultConfigurationStorage(first: .written(["old.pdf", "gone.pdf"]))
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.setRetention(.forever)
+            await sut.selectProvider(id: "test")
+            let status = sut.status
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames.isEmpty)
-        #expect(storage.saved[0].backupFilenames == ["old.pdf"])
-        #expect(sut.status == status)
+            #expect(provider.deletedFilenames.isEmpty)
+            #expect(storage.saved[0].backupFilenames == ["old.pdf"])
+            #expect(sut.status == status)
+        }
     }
 
     /// With nothing recorded, there's nothing to clean up, and the folder isn't read.
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_withNoFilesRecorded_readsNothing() async throws {
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "not-mine.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
-        ])
-        let sut = makeSUT(storage: TwoVaultConfigurationStorage(), providers: [provider])
-        await sut.setRetention(.days7)
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "not-mine.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
+            ])
+            let sut = makeSUT(storage: TwoVaultConfigurationStorage(), providers: [provider])
+            await sut.setRetention(.days7)
+            await sut.selectProvider(id: "test")
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.listBackupsCallCount == 0)
-        #expect(provider.deletedFilenames.isEmpty)
+            #expect(provider.listBackupsCallCount == 0)
+            #expect(provider.deletedFilenames.isEmpty)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_setsErrorStatus_onFailure() async throws {
-        let provider = BackupStorageProviderStub(id: "test", listBackupsError: TestError())
-        let sut = makeSUT(storage: TwoVaultConfigurationStorage(first: .written(["mine.pdf"])), providers: [provider])
-        await sut.selectProvider(id: "test")
-        await sut.setRetention(.days7)
+        await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", listBackupsError: TestError())
+            let sut = makeSUT(
+                storage: TwoVaultConfigurationStorage(first: .written(["mine.pdf"])),
+                providers: [provider],
+            )
+            await sut.selectProvider(id: "test")
+            await sut.setRetention(.days7)
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        if case .error(.cleanupFailed) = sut.status {
-            // expected
-        } else {
-            Issue.record("Expected cleanupFailed error, got \(sut.status)")
+            if case .error(.cleanupFailed) = sut.status {
+                // expected
+            } else {
+                Issue.record("Expected cleanupFailed error, got \(sut.status)")
+            }
         }
     }
 
     // MARK: - Notify Data Changed
 
-    @Test @LeakTracked
+    @Test
     func notifyDataChanged_doesNothing_whenDisabled() throws {
-        let sut = try makeSUT()
+        try withLeakTracking {
+            let sut = try makeSUT()
 
-        sut.notifyDataChanged()
+            sut.notifyDataChanged()
 
-        // No crash, no status change
-        #expect(sut.status == .disabled)
+            // No crash, no status change
+            #expect(sut.status == .disabled)
+        }
     }
 
     // MARK: - Status Publisher
 
-    @Test @LeakTracked
+    @Test
     func statusPublisher_emitsOnStatusChange() async throws {
-        let sut = try makeSUT()
+        try await withLeakTracking {
+            let sut = try makeSUT()
 
-        await confirmation { @MainActor confirmation in
-            var bag = Set<AnyCancellable>()
-            sut.statusPublisher.sink { status in
-                if status == .disabled {
-                    confirmation.confirm()
-                }
-            }.store(in: &bag)
-            await sut.setEnabled(false)
+            await confirmation { @MainActor confirmation in
+                var bag = Set<AnyCancellable>()
+                sut.statusPublisher.sink { status in
+                    if status == .disabled {
+                        confirmation.confirm()
+                    }
+                }.store(in: &bag)
+                await sut.setEnabled(false)
+            }
         }
     }
 
     // MARK: - Configuration Publisher
 
-    @Test @LeakTracked
+    @Test
     func configurationPublisher_emitsOnConfigChange() async throws {
-        let sut = try makeSUT()
+        try await withLeakTracking {
+            let sut = try makeSUT()
 
-        await confirmation { @MainActor confirmation in
-            var bag = Set<AnyCancellable>()
-            sut.configurationPublisher.sink { config in
-                if config.retentionDays == .year1 {
-                    confirmation.confirm()
-                }
-            }.store(in: &bag)
-            await sut.setRetention(.year1)
+            await confirmation { @MainActor confirmation in
+                var bag = Set<AnyCancellable>()
+                sut.configurationPublisher.sink { config in
+                    if config.retentionDays == .year1 {
+                        confirmation.confirm()
+                    }
+                }.store(in: &bag)
+                await sut.setRetention(.year1)
+            }
         }
     }
 
     // MARK: - Provider Configuration Persistence
 
-    @Test @LeakTracked
+    @Test
     func saveProviderConfiguration_persistsProviderConfig() async throws {
-        let defaults = try testUserDefaults()
-        let configData = Data("test-config".utf8)
-        let provider = BackupStorageProviderStub(id: "test", configurationData: configData)
-        let sut = try makeSUT(defaults: defaults, providers: [provider])
+        try await withLeakTracking {
+            let defaults = try testUserDefaults()
+            let configData = Data("test-config".utf8)
+            let provider = BackupStorageProviderStub(id: "test", configurationData: configData)
+            let sut = try makeSUT(defaults: defaults, providers: [provider])
 
-        await sut.saveProviderConfiguration()
+            await sut.saveProviderConfiguration()
 
-        let wrappedDefaults = Defaults(userDefaults: defaults)
-        let saved = wrappedDefaults.get(for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
-        #expect(saved?.providerConfigs["test"] == configData)
+            let wrappedDefaults = Defaults(userDefaults: defaults)
+            let saved = wrappedDefaults
+                .get(for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
+            #expect(saved?.providerConfigs["test"] == configData)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func init_restoresProviderConfiguration() async throws {
-        let defaults = try testUserDefaults()
-        let configData = Data("restored-config".utf8)
-        let config = AutoBackupConfiguration(
-            isEnabled: false,
-            retentionDays: .days30,
-            providerID: nil,
-            providerConfigs: ["test": configData],
-            lastBackupHash: nil,
-            lastBackupDate: nil,
-        )
-        let wrappedDefaults = Defaults(userDefaults: defaults)
-        try wrappedDefaults.set(config, for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration))
+        try await withLeakTracking {
+            let defaults = try testUserDefaults()
+            let configData = Data("restored-config".utf8)
+            let config = AutoBackupConfiguration(
+                isEnabled: false,
+                retentionDays: .days30,
+                providerID: nil,
+                providerConfigs: ["test": configData],
+                lastBackupHash: nil,
+                lastBackupDate: nil,
+            )
+            let wrappedDefaults = Defaults(userDefaults: defaults)
+            try wrappedDefaults.set(
+                config,
+                for: Key<AutoBackupConfiguration>(VaultIdentifiers.AutoBackup.configuration),
+            )
 
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = try makeSUT(defaults: defaults, providers: [provider])
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try makeSUT(defaults: defaults, providers: [provider])
 
-        // Allow the init Task to run. SUT must stay alive until then because the restore Task
-        // captures `self` weakly.
-        await Task.yield()
-        _ = sut
+            // Allow the init Task to run. SUT must stay alive until then because the restore Task
+            // captures `self` weakly.
+            await Task.yield()
+            _ = sut
 
-        #expect(provider.restoredConfigurationData == configData)
+            #expect(provider.restoredConfigurationData == configData)
+        }
     }
 }
 
 // MARK: - Each vault's own backups
 
 extension AutoBackupServiceImplTests {
-    @Test @LeakTracked
+    @Test
     func vaultDidChange_switchesToTheOpenVaultsConfigurationAndDestination() async throws {
-        let second = AutoBackupConfiguration.backingUp(providerConfig: "second", isEnabled: false)
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"), second: second)
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = makeSUT(storage: storage, providers: [provider])
+        await withLeakTracking {
+            let second = AutoBackupConfiguration.backingUp(providerConfig: "second", isEnabled: false)
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"), second: second)
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = makeSUT(storage: storage, providers: [provider])
 
-        storage.open(1)
-        await sut.vaultDidChange()
+            storage.open(1)
+            await sut.vaultDidChange()
 
-        #expect(sut.configuration == second)
-        #expect(provider.events == ["restore first", "clear", "restore second"])
-        #expect(sut.status == .disabled)
+            #expect(sut.configuration == second)
+            #expect(provider.events == ["restore first", "clear", "restore second"])
+            #expect(sut.status == .disabled)
+        }
     }
 
     /// While the app is locked there's no vault, so no configuration and no destination.
-    @Test @LeakTracked
+    @Test
     func vaultDidChange_toNoVault_clearsTheDestinationAndTurnsOff() async throws {
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = makeSUT(storage: storage, providers: [provider])
+        await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = makeSUT(storage: storage, providers: [provider])
 
-        storage.open(nil)
-        await sut.vaultDidChange()
+            storage.open(nil)
+            await sut.vaultDidChange()
 
-        #expect(sut.configuration == AutoBackupConfiguration())
-        #expect(provider.events == ["restore first", "clear"])
-        #expect(sut.status == .disabled)
+            #expect(sut.configuration == AutoBackupConfiguration())
+            #expect(provider.events == ["restore first", "clear"])
+            #expect(sut.status == .disabled)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func forceBackup_recordsTheFileItWroteInTheOpenVaultsConfigurationOnly() async throws {
-        let clock = EpochClockMock(currentTime: 100)
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test")
-        let dataModel = try await readyDataModel()
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider], dataModel: dataModel)
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 100)
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test")
+            let dataModel = try await readyDataModel()
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider], dataModel: dataModel)
 
-        await sut.forceBackup()
+            await sut.forceBackup()
 
-        #expect(storage.saved[0].backupFilenames == [Self.filename(at: clock)])
-        #expect(storage.saved[0].lastBackupDate == clock.currentDate)
-        #expect(storage.saved[1] == AutoBackupConfiguration())
+            #expect(storage.saved[0].backupFilenames == [Self.filename(at: clock)])
+            #expect(storage.saved[0].lastBackupDate == clock.currentDate)
+            #expect(storage.saved[1] == AutoBackupConfiguration())
+        }
     }
 
     /// The vault changed while its backup was being made, so the backup could be of the vault that's open now. It
     /// mustn't go into the previous vault's destination, or be recorded in either vault.
-    @Test @LeakTracked
+    @Test
     func forceBackup_whenTheVaultChangesWhileItIsMade_writesNothing() async throws {
-        let first = AutoBackupConfiguration.backingUp(providerConfig: "first")
-        let storage = TwoVaultConfigurationStorage(first: first)
-        let provider = BackupStorageProviderStub(id: "test")
-        let store = VaultStoreStub()
-        store.exportVaultHandler = { userDescription in
-            if userDescription == "Auto-backup" {
-                storage.open(1)
+        try await withLeakTracking {
+            let first = AutoBackupConfiguration.backingUp(providerConfig: "first")
+            let storage = TwoVaultConfigurationStorage(first: first)
+            let provider = BackupStorageProviderStub(id: "test")
+            let store = VaultStoreStub()
+            store.exportVaultHandler = { userDescription in
+                if userDescription == "Auto-backup" {
+                    storage.open(1)
+                }
+                return VaultApplicationPayload(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
             }
-            return VaultApplicationPayload(userDescription: userDescription, items: [uniqueVaultItem()], tags: [])
+            let logger = BackupEventLoggerMock()
+            let sut = try await makeSUT(
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(vaultStore: store),
+                backupEventLogger: logger,
+            )
+
+            await sut.forceBackup()
+            await sut.vaultDidChange()
+
+            #expect(provider.writeCallCount == 0)
+            #expect(logger.exportedToAutoBackupCallCount == 0)
+            #expect(storage.saved == [first, AutoBackupConfiguration()])
+            #expect(sut.status == .disabled)
         }
-        let logger = BackupEventLoggerMock()
-        let sut = try await makeSUT(
-            storage: storage,
-            providers: [provider],
-            dataModel: readyDataModel(vaultStore: store),
-            backupEventLogger: logger,
-        )
-
-        await sut.forceBackup()
-        await sut.vaultDidChange()
-
-        #expect(provider.writeCallCount == 0)
-        #expect(logger.exportedToAutoBackupCallCount == 0)
-        #expect(storage.saved == [first, AutoBackupConfiguration()])
-        #expect(sut.status == .disabled)
     }
 
     /// The vault changed while its backup was being written: the file is the previous vault's, in its destination,
     /// and nothing about it goes into the vault that's open now.
-    @Test @LeakTracked
+    @Test
     func forceBackup_whenTheVaultChangesWhileItIsWritten_recordsNothingInTheNextVault() async throws {
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test")
-        provider.writeHandler = { _, _ in storage.open(1) }
-        let logger = BackupEventLoggerMock()
-        let sut = try await makeSUT(
-            storage: storage,
-            providers: [provider],
-            dataModel: readyDataModel(),
-            backupEventLogger: logger,
-        )
+        try await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test")
+            provider.writeHandler = { _, _ in storage.open(1) }
+            let logger = BackupEventLoggerMock()
+            let sut = try await makeSUT(
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+                backupEventLogger: logger,
+            )
 
-        await sut.forceBackup()
+            await sut.forceBackup()
 
-        #expect(provider.writeCallCount == 1)
-        #expect(logger.exportedToAutoBackupCallCount == 0)
-        #expect(storage.saved[1] == AutoBackupConfiguration())
+            #expect(provider.writeCallCount == 1)
+            #expect(logger.exportedToAutoBackupCallCount == 0)
+            #expect(storage.saved[1] == AutoBackupConfiguration())
+        }
     }
 
     /// The previous vault's destination is cleared at once, and the next vault's isn't set up until the backup of
     /// the previous vault has finished, so that backup can't write into it. Meanwhile, what's shown is the next
     /// vault's, and nothing of the backup underway.
-    @Test @LeakTracked
+    @Test
     func vaultDidChange_waitsForTheBackupUnderwayBeforeSettingUpTheNextDestination() async throws {
-        let storage = TwoVaultConfigurationStorage(
-            first: .backingUp(providerConfig: "first"),
-            second: .backingUp(providerConfig: "second"),
-        )
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = try await makeSUT(storage: storage, providers: [provider], dataModel: readyDataModel())
-        let writeStarted = Pending<Void>.signal()
-        let releaseWrite = Pending<Void>.signal()
-        provider.writeHandler = { _, _ in
-            await writeStarted.fulfill()
-            try await releaseWrite.wait()
+        try await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(
+                first: .backingUp(providerConfig: "first"),
+                second: .backingUp(providerConfig: "second"),
+            )
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try await makeSUT(storage: storage, providers: [provider], dataModel: readyDataModel())
+            let writeStarted = Pending<Void>.signal()
+            let releaseWrite = Pending<Void>.signal()
+            provider.writeHandler = { _, _ in
+                await writeStarted.fulfill()
+                try await releaseWrite.wait()
+            }
+            var statuses = [AutoBackupStatus]()
+            var bag = Set<AnyCancellable>()
+
+            let backup = Task { await sut.forceBackup() }
+            try await writeStarted.wait()
+            storage.open(1)
+            let change = Task { await sut.vaultDidChange() }
+            // Give the change every chance to set up the next destination if it were allowed to.
+            try await Task.sleep(for: .milliseconds(100))
+            let filename = try #require(provider.writtenData.first?.filename)
+            #expect(provider.events == ["restore first", "write \(filename)", "clear"])
+            #expect(sut.configuration == storage.saved[1])
+            #expect(sut.status == .idle)
+            sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
+
+            await releaseWrite.fulfill()
+            await backup.value
+            await change.value
+
+            #expect(provider.events == ["restore first", "write \(filename)", "clear", "restore second"])
+            #expect(sut.configuration == storage.saved[1])
+            #expect(statuses == [.idle], "Nothing of the previous vault's backup shows")
+            #expect(storage.saved[1].backupFilenames.isEmpty)
         }
-        var statuses = [AutoBackupStatus]()
-        var bag = Set<AnyCancellable>()
-
-        let backup = Task { await sut.forceBackup() }
-        try await writeStarted.wait()
-        storage.open(1)
-        let change = Task { await sut.vaultDidChange() }
-        // Give the change every chance to set up the next destination if it were allowed to.
-        try await Task.sleep(for: .milliseconds(100))
-        let filename = try #require(provider.writtenData.first?.filename)
-        #expect(provider.events == ["restore first", "write \(filename)", "clear"])
-        #expect(sut.configuration == storage.saved[1])
-        #expect(sut.status == .idle)
-        sut.statusPublisher.sink { statuses.append($0) }.store(in: &bag)
-
-        await releaseWrite.fulfill()
-        await backup.value
-        await change.value
-
-        #expect(provider.events == ["restore first", "write \(filename)", "clear", "restore second"])
-        #expect(sut.configuration == storage.saved[1])
-        #expect(statuses == [.idle], "Nothing of the previous vault's backup shows")
-        #expect(storage.saved[1].backupFilenames.isEmpty)
     }
 
     /// A change saved while the vault is changing keeps the destination the vault had: the providers hold none of
     /// its own until they're set up again.
-    @Test @LeakTracked
+    @Test
     func saveConfiguration_whileTheVaultIsChanging_keepsItsDestination() async throws {
-        let second = AutoBackupConfiguration.backingUp(providerConfig: "second")
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"), second: second)
-        let provider = BackupStorageProviderStub(id: "test")
-        let sut = try await makeSUT(storage: storage, providers: [provider], dataModel: readyDataModel())
-        let writeStarted = Pending<Void>.signal()
-        let releaseWrite = Pending<Void>.signal()
-        provider.writeHandler = { _, _ in
-            await writeStarted.fulfill()
-            try await releaseWrite.wait()
+        try await withLeakTracking {
+            let second = AutoBackupConfiguration.backingUp(providerConfig: "second")
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"), second: second)
+            let provider = BackupStorageProviderStub(id: "test")
+            let sut = try await makeSUT(storage: storage, providers: [provider], dataModel: readyDataModel())
+            let writeStarted = Pending<Void>.signal()
+            let releaseWrite = Pending<Void>.signal()
+            provider.writeHandler = { _, _ in
+                await writeStarted.fulfill()
+                try await releaseWrite.wait()
+            }
+            let backup = Task { await sut.forceBackup() }
+            try await writeStarted.wait()
+            storage.open(1)
+            let change = Task { await sut.vaultDidChange() }
+            try await Task.sleep(for: .milliseconds(100))
+
+            await sut.setRetention(.days7)
+
+            #expect(storage.saved[1].providerConfigs == second.providerConfigs)
+            #expect(storage.saved[1].retentionDays == .days7)
+            await releaseWrite.fulfill()
+            await backup.value
+            await change.value
+            #expect(provider.events.last == "restore second")
         }
-        let backup = Task { await sut.forceBackup() }
-        try await writeStarted.wait()
-        storage.open(1)
-        let change = Task { await sut.vaultDidChange() }
-        try await Task.sleep(for: .milliseconds(100))
-
-        await sut.setRetention(.days7)
-
-        #expect(storage.saved[1].providerConfigs == second.providerConfigs)
-        #expect(storage.saved[1].retentionDays == .days7)
-        await releaseWrite.fulfill()
-        await backup.value
-        await change.value
-        #expect(provider.events.last == "restore second")
     }
 
     /// The name is taken, perhaps by another vault's backup made the same minute: it's left as it is, and the
     /// backup is written under another name.
-    @Test @LeakTracked
+    @Test
     func forceBackup_whenItsFilenameIsTaken_writesAnotherFileAndLeavesThatOne() async throws {
-        let clock = EpochClockMock(currentTime: 100)
-        let taken = BackupFileInfo(filename: Self.filename(at: clock), createdDate: Date(), size: 1)
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test", backups: [taken])
-        let sut = try await makeSUT(clock: clock, storage: storage, providers: [provider], dataModel: readyDataModel())
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 100)
+            let taken = BackupFileInfo(filename: Self.filename(at: clock), createdDate: Date(), size: 1)
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test", backups: [taken])
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+            )
 
-        await sut.forceBackup()
+            await sut.forceBackup()
 
-        let written = Self.filename(at: clock, suffix: "-2")
-        #expect(provider.writtenData.map(\.filename) == [written])
-        #expect(provider.files.map(\.filename) == [taken.filename, written])
-        #expect(storage.saved[0].backupFilenames == [written])
-        #expect(sut.status == .completed(clock.currentDate))
+            let written = Self.filename(at: clock, suffix: "-2")
+            #expect(provider.writtenData.map(\.filename) == [written])
+            #expect(provider.files.map(\.filename) == [taken.filename, written])
+            #expect(storage.saved[0].backupFilenames == [written])
+            #expect(sut.status == .completed(clock.currentDate))
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func forceBackup_whenEveryFilenameIsTaken_failsWithoutReplacingAny() async throws {
-        let clock = EpochClockMock(currentTime: 100)
-        let taken = ["", "-2", "-3", "-4", "-5"].map {
-            BackupFileInfo(filename: Self.filename(at: clock, suffix: $0), createdDate: Date(), size: 1)
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 100)
+            let taken = ["", "-2", "-3", "-4", "-5"].map {
+                BackupFileInfo(filename: Self.filename(at: clock, suffix: $0), createdDate: Date(), size: 1)
+            }
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test", backups: taken)
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+            )
+
+            await sut.forceBackup()
+
+            #expect(provider.writeCallCount == 0)
+            #expect(provider.files.map(\.filename) == taken.map(\.filename))
+            #expect(storage.saved[0].backupFilenames.isEmpty)
+            #expect(sut.status == .error(.backupFileExists))
         }
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test", backups: taken)
-        let sut = try await makeSUT(clock: clock, storage: storage, providers: [provider], dataModel: readyDataModel())
-
-        await sut.forceBackup()
-
-        #expect(provider.writeCallCount == 0)
-        #expect(provider.files.map(\.filename) == taken.map(\.filename))
-        #expect(storage.saved[0].backupFilenames.isEmpty)
-        #expect(sut.status == .error(.backupFileExists))
     }
 
     /// The session has switched vault, and this hasn't caught up yet: cleaning up the previous vault's backups
     /// doesn't start.
-    @Test @LeakTracked
+    @Test
     func cleanupOldBackups_afterTheVaultChanged_deletesNothing() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "mine.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
-        ])
-        let storage = TwoVaultConfigurationStorage(first: .written(["mine.pdf"]))
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.setRetention(.days30)
-        await sut.selectProvider(id: "test")
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "mine.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 100),
+            ])
+            let storage = TwoVaultConfigurationStorage(first: .written(["mine.pdf"]))
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.setRetention(.days30)
+            await sut.selectProvider(id: "test")
 
-        storage.open(1)
-        await sut.cleanupOldBackups()
+            storage.open(1)
+            await sut.cleanupOldBackups()
 
-        #expect(provider.listBackupsCallCount == 0)
-        #expect(provider.deletedFilenames.isEmpty)
+            #expect(provider.listBackupsCallCount == 0)
+            #expect(provider.deletedFilenames.isEmpty)
+        }
     }
 
     /// The backup is logged into the vault it was made of, the one open when it started.
-    @Test @LeakTracked
+    @Test
     func forceBackup_logsIntoTheVaultOpenWhenItStarted() async throws {
-        let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
-        let provider = BackupStorageProviderStub(id: "test")
-        let logger = BackupEventLoggerMock()
-        logger.vaultToken = 7
-        provider.writeHandler = { _, _ in logger.vaultToken = 8 }
-        let sut = try await makeSUT(
-            storage: storage,
-            providers: [provider],
-            dataModel: readyDataModel(),
-            backupEventLogger: logger,
-        )
+        try await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(first: .backingUp(providerConfig: "first"))
+            let provider = BackupStorageProviderStub(id: "test")
+            let logger = BackupEventLoggerMock()
+            logger.vaultToken = 7
+            provider.writeHandler = { _, _ in logger.vaultToken = 8 }
+            let sut = try await makeSUT(
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+                backupEventLogger: logger,
+            )
 
-        await sut.forceBackup()
+            await sut.forceBackup()
 
-        #expect(logger.exportedToAutoBackupArgValues.map(\.3) == [7])
+            #expect(logger.exportedToAutoBackupArgValues.map(\.3) == [7])
+        }
     }
 
     /// Two vaults backing up to the same folder, in the same second, then cleaning up: each writes and deletes only
     /// its own files.
-    @Test @LeakTracked
+    @Test
     func twoVaultsBackingUpToOneFolder_neverTouchEachOthersFiles() async throws {
-        let day: Double = 86400
-        let clock = EpochClockMock(currentTime: 1000 * day)
-        let storage = TwoVaultConfigurationStorage(
-            first: .backingUp(providerConfig: "folder", retention: .days7),
-            second: .backingUp(providerConfig: "folder", retention: .days7),
-        )
-        let provider = BackupStorageProviderStub(id: "test")
-        provider.clock = clock
-        let sut = try await makeSUT(clock: clock, storage: storage, providers: [provider], dataModel: readyDataModel())
-        let firstsFile = Self.filename(at: clock)
-        let secondsFile = Self.filename(at: clock, suffix: "-2")
+        try await withLeakTracking {
+            let day: Double = 86400
+            let clock = EpochClockMock(currentTime: 1000 * day)
+            let storage = TwoVaultConfigurationStorage(
+                first: .backingUp(providerConfig: "folder", retention: .days7),
+                second: .backingUp(providerConfig: "folder", retention: .days7),
+            )
+            let provider = BackupStorageProviderStub(id: "test")
+            provider.clock = clock
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+            )
+            let firstsFile = Self.filename(at: clock)
+            let secondsFile = Self.filename(at: clock, suffix: "-2")
 
-        await sut.forceBackup()
-        storage.open(1)
-        await sut.vaultDidChange()
-        await sut.forceBackup()
+            await sut.forceBackup()
+            storage.open(1)
+            await sut.vaultDidChange()
+            await sut.forceBackup()
 
-        #expect(provider.files.map(\.filename) == [firstsFile, secondsFile])
-        #expect(storage.saved[0].backupFilenames == [firstsFile])
-        #expect(storage.saved[1].backupFilenames == [secondsFile])
+            #expect(provider.files.map(\.filename) == [firstsFile, secondsFile])
+            #expect(storage.saved[0].backupFilenames == [firstsFile])
+            #expect(storage.saved[1].backupFilenames == [secondsFile])
 
-        // Both files are past their retention by the time the second vault backs up again.
-        clock.currentTime += 30 * day
-        await sut.forceBackup()
+            // Both files are past their retention by the time the second vault backs up again.
+            clock.currentTime += 30 * day
+            await sut.forceBackup()
 
-        let secondsNewFile = Self.filename(at: clock)
-        #expect(provider.deletedFilenames == [secondsFile])
-        #expect(provider.files.map(\.filename) == [firstsFile, secondsNewFile])
-        #expect(storage.saved[1].backupFilenames == [secondsNewFile])
+            let secondsNewFile = Self.filename(at: clock)
+            #expect(provider.deletedFilenames == [secondsFile])
+            #expect(provider.files.map(\.filename) == [firstsFile, secondsNewFile])
+            #expect(storage.saved[1].backupFilenames == [secondsNewFile])
 
-        // The first vault's only backup is its newest, so cleaning up keeps it, however old.
-        storage.open(0)
-        await sut.vaultDidChange()
-        await sut.cleanupOldBackups()
+            // The first vault's only backup is its newest, so cleaning up keeps it, however old.
+            storage.open(0)
+            await sut.vaultDidChange()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames == [secondsFile])
-        #expect(provider.files.map(\.filename) == [firstsFile, secondsNewFile])
-        #expect(storage.saved[0].backupFilenames == [firstsFile])
-        #expect(storage.saved[1].backupFilenames == [secondsNewFile])
+            #expect(provider.deletedFilenames == [secondsFile])
+            #expect(provider.files.map(\.filename) == [firstsFile, secondsNewFile])
+            #expect(storage.saved[0].backupFilenames == [firstsFile])
+            #expect(storage.saved[1].backupFilenames == [secondsNewFile])
+        }
     }
 }
 
@@ -1140,91 +1288,121 @@ extension AutoBackupServiceImplTests {
 extension AutoBackupServiceImplTests {
     /// Cleaning up used to delete every auto-backup in the folder. The plain store's configuration from then records
     /// them all once, so they're still cleaned up.
-    @Test @LeakTracked
+    @Test
     func vaultDidChange_withAPlainStoreConfigurationFromBeforeFilesWereRecorded_seedsThemFromTheFolder() async throws {
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "vault-auto-backup-a.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 1),
-            BackupFileInfo(filename: "vault-auto-backup-b.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 1),
-        ])
-        let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
+        await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(
+                    filename: "vault-auto-backup-a.pdf",
+                    createdDate: Date(timeIntervalSince1970: 0),
+                    size: 1,
+                ),
+                BackupFileInfo(
+                    filename: "vault-auto-backup-b.pdf",
+                    createdDate: Date(timeIntervalSince1970: 0),
+                    size: 1,
+                ),
+            ])
+            let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
 
-        let sut = makeSUT(storage: storage, providers: [provider])
-        await sut.vaultDidChange()
+            let sut = makeSUT(storage: storage, providers: [provider])
+            await sut.vaultDidChange()
 
-        #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-a.pdf", "vault-auto-backup-b.pdf"])
-        #expect(storage.saved[0].backupFilenamesAreComplete)
-        #expect(sut.configuration == storage.saved[0])
+            #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-a.pdf", "vault-auto-backup-b.pdf"])
+            #expect(storage.saved[0].backupFilenamesAreComplete)
+            #expect(sut.configuration == storage.saved[0])
+        }
     }
 
     /// It's seeded once: after that, a file only goes in the list when this configuration's auto-backup writes it.
-    @Test @LeakTracked
+    @Test
     func seeding_happensOnce() async throws {
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "vault-auto-backup-a.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 1),
-        ])
-        let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
-        let sut = makeSUT(storage: storage, providers: [provider])
-        await sut.vaultDidChange()
-        let listings = provider.listBackupsCallCount
+        await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(
+                    filename: "vault-auto-backup-a.pdf",
+                    createdDate: Date(timeIntervalSince1970: 0),
+                    size: 1,
+                ),
+            ])
+            let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
+            let sut = makeSUT(storage: storage, providers: [provider])
+            await sut.vaultDidChange()
+            let listings = provider.listBackupsCallCount
 
-        await sut.vaultDidChange()
+            await sut.vaultDidChange()
 
-        #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-a.pdf"])
-        #expect(provider.listBackupsCallCount == listings)
+            #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-a.pdf"])
+            #expect(provider.listBackupsCallCount == listings)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func seeding_thenCleaningUp_deletesTheOldBackupsTheOldCleanupWould() async throws {
-        let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "vault-auto-backup-old.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 1),
-            BackupFileInfo(
-                filename: "vault-auto-backup-new.pdf",
-                createdDate: Date(timeIntervalSince1970: 99 * 86400),
-                size: 1,
-            ),
-        ])
-        var legacy = AutoBackupConfiguration.fromBeforeFilesWereRecorded
-        legacy.retentionDays = .days30
-        let storage = TwoVaultConfigurationStorage(first: legacy, isDeviceWide: true)
-        let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
-        await sut.vaultDidChange()
+        await withLeakTracking {
+            let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(
+                    filename: "vault-auto-backup-old.pdf",
+                    createdDate: Date(timeIntervalSince1970: 0),
+                    size: 1,
+                ),
+                BackupFileInfo(
+                    filename: "vault-auto-backup-new.pdf",
+                    createdDate: Date(timeIntervalSince1970: 99 * 86400),
+                    size: 1,
+                ),
+            ])
+            var legacy = AutoBackupConfiguration.fromBeforeFilesWereRecorded
+            legacy.retentionDays = .days30
+            let storage = TwoVaultConfigurationStorage(first: legacy, isDeviceWide: true)
+            let sut = makeSUT(clock: clock, storage: storage, providers: [provider])
+            await sut.vaultDidChange()
 
-        await sut.cleanupOldBackups()
+            await sut.cleanupOldBackups()
 
-        #expect(provider.deletedFilenames == ["vault-auto-backup-old.pdf"])
-        #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-new.pdf"])
+            #expect(provider.deletedFilenames == ["vault-auto-backup-old.pdf"])
+            #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-new.pdf"])
+        }
     }
 
     /// Never an encrypted vault's: the folder could hold another vault's backups.
-    @Test @LeakTracked
+    @Test
     func seeding_neverHappensForAnEncryptedVault() async throws {
-        let provider = BackupStorageProviderStub(id: "test", backups: [
-            BackupFileInfo(filename: "vault-auto-backup-a.pdf", createdDate: Date(timeIntervalSince1970: 0), size: 1),
-        ])
-        var legacy = AutoBackupConfiguration.fromBeforeFilesWereRecorded
-        legacy.retentionDays = .days7
-        let storage = TwoVaultConfigurationStorage(first: legacy, isDeviceWide: false)
-        let sut = makeSUT(storage: storage, providers: [provider])
+        await withLeakTracking {
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(
+                    filename: "vault-auto-backup-a.pdf",
+                    createdDate: Date(timeIntervalSince1970: 0),
+                    size: 1,
+                ),
+            ])
+            var legacy = AutoBackupConfiguration.fromBeforeFilesWereRecorded
+            legacy.retentionDays = .days7
+            let storage = TwoVaultConfigurationStorage(first: legacy, isDeviceWide: false)
+            let sut = makeSUT(storage: storage, providers: [provider])
 
-        await sut.vaultDidChange()
-        await sut.cleanupOldBackups()
+            await sut.vaultDidChange()
+            await sut.cleanupOldBackups()
 
-        #expect(storage.saved[0] == legacy)
-        #expect(provider.deletedFilenames.isEmpty)
+            #expect(storage.saved[0] == legacy)
+            #expect(provider.deletedFilenames.isEmpty)
+        }
     }
 
     /// If the folder can't be read, it's left to try again, the next time the vault opens or it cleans up.
-    @Test @LeakTracked
+    @Test
     func seeding_whenTheFolderCannotBeRead_isLeftForLater() async throws {
-        let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
-        let unreadable = BackupStorageProviderStub(id: "test", listBackupsError: TestError())
-        let sut = makeSUT(storage: storage, providers: [unreadable])
+        await withLeakTracking {
+            let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
+            let unreadable = BackupStorageProviderStub(id: "test", listBackupsError: TestError())
+            let sut = makeSUT(storage: storage, providers: [unreadable])
 
-        await sut.vaultDidChange()
+            await sut.vaultDidChange()
 
-        #expect(!storage.saved[0].backupFilenamesAreComplete)
-        #expect(!sut.configuration.backupFilenamesAreComplete)
+            #expect(!storage.saved[0].backupFilenamesAreComplete)
+            #expect(!sut.configuration.backupFilenamesAreComplete)
+        }
     }
 }
 

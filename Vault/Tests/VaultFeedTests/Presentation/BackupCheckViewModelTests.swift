@@ -8,160 +8,188 @@ import VaultKeygen
 
 @MainActor
 struct BackupCheckViewModelTests {
-    @Test @LeakTracked
+    @Test
     func init_hasNothingToCheck() throws {
-        let sut = makeSUT()
+        withLeakTracking {
+            let sut = makeSUT()
 
-        #expect(sut.state == .none)
+            #expect(sut.state == .none)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func checkPDF_asksForThePassword() async throws {
-        let detatcher = VaultBackupPDFDetatcherMock()
-        let encryptedVault = anyEncryptedVault()
-        detatcher.detachEncryptedVaultHandler = { _ in encryptedVault }
-        let sut = makeSUT(backupPDFDetatcher: detatcher)
+        try await withLeakTracking {
+            let detatcher = VaultBackupPDFDetatcherMock()
+            let encryptedVault = anyEncryptedVault()
+            detatcher.detachEncryptedVaultHandler = { _ in encryptedVault }
+            let sut = makeSUT(backupPDFDetatcher: detatcher)
 
-        try await sut.check(pdf: .success(anyPDFData()))
+            try await sut.check(pdf: .success(anyPDFData()))
 
-        #expect(sut.state == .needsPasswordEntry(encryptedVault))
+            #expect(sut.state == .needsPasswordEntry(encryptedVault))
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func checkPDF_fileThatCantBeReadFails() async throws {
-        let sut = makeSUT()
+        await withLeakTracking {
+            let sut = makeSUT()
 
-        await sut.check(pdf: .failure(TestError()))
+            await sut.check(pdf: .failure(TestError()))
 
-        #expect(sut.state.isError)
+            #expect(sut.state.isError)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func checkPDF_dataThatIsntAPDFFails() async throws {
-        let sut = makeSUT()
+        await withLeakTracking {
+            let sut = makeSUT()
 
-        await sut.check(pdf: .success(Data()))
+            await sut.check(pdf: .success(Data()))
 
-        #expect(sut.state.isError)
+            #expect(sut.state.isError)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func checkPDF_noBackupInThePDFFails() async throws {
-        let detatcher = VaultBackupPDFDetatcherMock()
-        detatcher.detachEncryptedVaultHandler = { _ in throw TestError() }
-        let sut = makeSUT(backupPDFDetatcher: detatcher)
+        try await withLeakTracking {
+            let detatcher = VaultBackupPDFDetatcherMock()
+            detatcher.detachEncryptedVaultHandler = { _ in throw TestError() }
+            let sut = makeSUT(backupPDFDetatcher: detatcher)
 
-        try await sut.check(pdf: .success(anyPDFData()))
+            try await sut.check(pdf: .success(anyPDFData()))
 
-        #expect(sut.state.isError)
+            #expect(sut.state.isError)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func checkEncryptedVault_asksForThePassword() throws {
-        let sut = makeSUT()
-        let encryptedVault = anyEncryptedVault()
+        withLeakTracking {
+            let sut = makeSUT()
+            let encryptedVault = anyEncryptedVault()
 
-        sut.check(encryptedVault: encryptedVault)
+            sut.check(encryptedVault: encryptedVault)
 
-        #expect(sut.state == .needsPasswordEntry(encryptedVault))
+            #expect(sut.state == .needsPasswordEntry(encryptedVault))
+        }
     }
 
     /// The password screen decrypts and decodes the whole backup, and only then does the check say it opened.
-    @Test @LeakTracked
+    @Test
     func passwordScreen_decodingTheBackup_opensIt() async throws {
-        let sut = makeSUT()
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
-        sut.check(encryptedVault: anyEncryptedVault())
+        await withLeakTracking {
+            let sut = makeSUT()
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
+            sut.check(encryptedVault: anyEncryptedVault())
 
-        await enterPassword(into: sut, decoder: decoder)
+            await enterPassword(into: sut, decoder: decoder)
 
-        #expect(sut.state.isOpened)
-        #expect(decoder.decryptAndDecodeCallCount == 1)
+            #expect(sut.state.isOpened)
+            #expect(decoder.decryptAndDecodeCallCount == 1)
+        }
     }
 
-    @Test(arguments: [EncryptedVaultDecoderError.decryption, .decoding, .incompatibleVersion]) @LeakTracked
+    @Test(arguments: [EncryptedVaultDecoderError.decryption, .decoding, .incompatibleVersion])
     func passwordScreen_backupThatCantBeReadInFull_doesNotOpen(error: EncryptedVaultDecoderError) async throws {
-        let sut = makeSUT()
-        let decoder = EncryptedVaultDecoderMock()
-        decoder.decryptAndDecodeHandler = { _, _ in throw error }
-        let encryptedVault = anyEncryptedVault()
-        sut.check(encryptedVault: encryptedVault)
+        await withLeakTracking {
+            let sut = makeSUT()
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in throw error }
+            let encryptedVault = anyEncryptedVault()
+            sut.check(encryptedVault: encryptedVault)
 
-        await enterPassword(into: sut, decoder: decoder)
+            await enterPassword(into: sut, decoder: decoder)
 
-        // It stays on the password, which says what went wrong.
-        #expect(sut.state == .needsPasswordEntry(encryptedVault))
+            // It stays on the password, which says what went wrong.
+            #expect(sut.state == .needsPasswordEntry(encryptedVault))
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func backupDidOpen_againIsAChangeTheUISees() throws {
-        let sut = makeSUT()
-        sut.backupDidOpen()
-        let first = sut.state
+        withLeakTracking {
+            let sut = makeSUT()
+            sut.backupDidOpen()
+            let first = sut.state
 
-        sut.backupDidOpen()
+            sut.backupDidOpen()
 
-        #expect(sut.state.isOpened)
-        #expect(sut.state != first)
+            #expect(sut.state.isOpened)
+            #expect(sut.state != first)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func cancelPasswordEntry_clearsThePromptSoTheSameBackupCanBeCheckedAgain() throws {
-        let sut = makeSUT()
-        let encryptedVault = anyEncryptedVault()
-        sut.check(encryptedVault: encryptedVault)
+        withLeakTracking {
+            let sut = makeSUT()
+            let encryptedVault = anyEncryptedVault()
+            sut.check(encryptedVault: encryptedVault)
 
-        sut.cancelPasswordEntry()
+            sut.cancelPasswordEntry()
 
-        #expect(sut.state == .none)
+            #expect(sut.state == .none)
 
-        sut.check(encryptedVault: encryptedVault)
+            sut.check(encryptedVault: encryptedVault)
 
-        #expect(sut.state == .needsPasswordEntry(encryptedVault))
+            #expect(sut.state == .needsPasswordEntry(encryptedVault))
+        }
     }
 
     /// The password sheet closes after the backup opens, which mustn't clear what the check found.
-    @Test @LeakTracked
+    @Test
     func cancelPasswordEntry_afterTheBackupOpened_leavesItOpened() throws {
-        let sut = makeSUT()
-        sut.check(encryptedVault: anyEncryptedVault())
-        sut.backupDidOpen()
+        withLeakTracking {
+            let sut = makeSUT()
+            sut.check(encryptedVault: anyEncryptedVault())
+            sut.backupDidOpen()
 
-        sut.cancelPasswordEntry()
+            sut.cancelPasswordEntry()
 
-        #expect(sut.state.isOpened)
+            #expect(sut.state.isOpened)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func clearResult_afterAnError_goesBackToAskingForABackup() async throws {
-        let sut = makeSUT()
-        await sut.check(pdf: .failure(TestError()))
+        await withLeakTracking {
+            let sut = makeSUT()
+            await sut.check(pdf: .failure(TestError()))
 
-        sut.clearResult()
+            sut.clearResult()
 
-        #expect(sut.state == .none)
+            #expect(sut.state == .none)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func clearResult_afterTheBackupOpened_goesBackToAskingForABackup() throws {
-        let sut = makeSUT()
-        sut.backupDidOpen()
+        withLeakTracking {
+            let sut = makeSUT()
+            sut.backupDidOpen()
 
-        sut.clearResult()
+            sut.clearResult()
 
-        #expect(sut.state == .none)
+            #expect(sut.state == .none)
+        }
     }
 
-    @Test @LeakTracked
+    @Test
     func clearResult_leavesAPendingPasswordPromptAlone() throws {
-        let sut = makeSUT()
-        let encryptedVault = anyEncryptedVault()
-        sut.check(encryptedVault: encryptedVault)
+        withLeakTracking {
+            let sut = makeSUT()
+            let encryptedVault = anyEncryptedVault()
+            sut.check(encryptedVault: encryptedVault)
 
-        sut.clearResult()
+            sut.clearResult()
 
-        #expect(sut.state == .needsPasswordEntry(encryptedVault))
+            #expect(sut.state == .needsPasswordEntry(encryptedVault))
+        }
     }
 }
 
