@@ -19,6 +19,9 @@ The tests make every state deterministically, without a real disk failing:
 - `InMemorySlotFileSystem.damage(_:_:)` damages a file's bytes in place with a `FileDamage`: emptied, cut short at a
   chosen length, a bit flipped at a chosen offset, bytes written over a range, or bytes added at the end.
   `FileDamage.apply(toFileAt:)` does the same to a real file, such as the SQLite store.
+- The plain store's tests copy a real store, made once per run and kept open, into a directory of their own with
+  SQLite's `VACUUM INTO`, so no test damages, replaces or removes a file SQLite has open. Their directories are
+  removed by the next run, once the process that had them open has ended.
 - `SlotFileRegion` gives the offset of every part of the encrypted file: each header field, and each slot's nonce, key
   box, body and last byte. `SlotFileRegion.flipped(in:)` is the smallest change to that part.
 - `FaultInjectingSlotFileSystem` makes any step fail (`fail(atSteps:)`), crash (`crash(atStep:)`), keep failing
