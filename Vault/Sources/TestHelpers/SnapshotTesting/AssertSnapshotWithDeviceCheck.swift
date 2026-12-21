@@ -10,7 +10,7 @@ import Testing
 /// Expected device configuration for snapshot tests.
 /// This must match the configuration specified in Vault/README.md.
 private let expectedDeviceName = "iPhone 18 Pro Max"
-private let expectedIOSVersion = "27.0"
+private let expectedIOSVersion = "27.3"
 /// The Mac's snapshot tests run on this major version of macOS.
 private let expectedMacOSMajorVersion = 27
 private let expectedLocaleIdentifier = "en_US"

@@ -11,7 +11,7 @@ export default (({ xcode }) => {
     simulator: {
       name: "iPhone 18 Pro Max",
       deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max",
-      runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
+      runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-3",
     },
   });
 
