@@ -266,7 +266,7 @@ public struct VaultStorageRecovery: Sendable {
             return .fileUnreadableWhileLocked
         }
         guard let bytes else { throw Failure.encryptedFileMissing }
-        let file = try VaultSlotFile(bytes: bytes)
+        let file = try VaultSlotFile(repairingTheHeaderOf: bytes)
         let opensASlot = VaultSlotFile.slotIndices
             .contains { (try? file.openSlot($0, with: .device(deviceKey))) != nil }
         return opensASlot ? .opensASlot : .opensNothing
@@ -283,7 +283,8 @@ public struct VaultStorageRecovery: Sendable {
     /// unlocked, so only its size can be checked.
     private func headerReadsOrCantBeRead(_ file: EncryptedVaultFile) -> Bool {
         do {
-            return try file.readHeader() != nil
+            // As it is: a header that only reads once it's put back isn't one to delete the plain store for.
+            return try file.readHeader(repairing: false) != nil
         } catch {
             return Self.isUnreadableWhileLocked(error)
         }

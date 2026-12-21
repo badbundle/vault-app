@@ -149,6 +149,47 @@ extension VaultSlotFileTests {
         }
     }
 
+    /// Each header field with only one right value is put back, whatever it was damaged to, and the file reads as
+    /// it was written. An undamaged file reads byte for byte.
+    @Test(arguments: [SlotFileRegion.magic, .version, .slotCount, .slotSize, .kdfID, .zeroGap, .reserved])
+    func initRepairingTheHeader_putsBackAFieldWithOneRightValue(region: SlotFileRegion) throws {
+        let file = try makeFile()
+        var damaged = file.bytes
+        switch region {
+        case .version: damaged[9] ^= 0x01 // To 0, which no version writes.
+        case .slotSize: damaged[12] ^= 0x40
+        default: damaged[region.offset(in: file)] ^= 0xFF
+        }
+
+        #expect(throws: VaultSlotFileError.self) {
+            try VaultSlotFile(bytes: damaged)
+        }
+        #expect(try VaultSlotFile(repairingTheHeaderOf: damaged) == file)
+        #expect(try VaultSlotFile(repairingTheHeaderOf: file.bytes).bytes == file.bytes)
+    }
+
+    /// What the key is derived from has many right values, so it's left as it is. A version above this one is
+    /// most likely a newer app's, and a file of a size no slot file has isn't one: both are refused as before.
+    @Test
+    func initRepairingTheHeader_leavesWhatHasManyRightValuesAndNewerVersions() throws {
+        let file = try makeFile()
+        for region in [SlotFileRegion.argon2Memory, .argon2Passes, .salt] {
+            var damaged = file.bytes
+            damaged[region.offset(in: file) + 3] ^= 0x02
+            #expect(try VaultSlotFile(repairingTheHeaderOf: damaged).bytes == damaged)
+        }
+        var newer = file.bytes
+        newer.replaceBigEndianInteger(at: 8, with: UInt16(2))
+        #expect(throws: VaultSlotFileError.unsupportedVersion(2)) {
+            try VaultSlotFile(repairingTheHeaderOf: newer)
+        }
+        var cutShort = file.bytes.dropLast()
+        cutShort[0] ^= 0xFF
+        #expect(throws: VaultSlotFileError.notASlotFile) {
+            try VaultSlotFile(repairingTheHeaderOf: Data(cutShort))
+        }
+    }
+
     @Test
     func initBytes_refusesAFileOfTheWrongLength() throws {
         let bytes = try makeFile().bytes

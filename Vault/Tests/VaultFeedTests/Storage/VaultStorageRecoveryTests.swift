@@ -610,6 +610,74 @@ extension VaultStorageRecoveryTests {
         #expect(sut.deviceKeyStore.key == nil)
     }
 
+    /// A header damaged only in fields with one right value is put back as recovery reads the file, so a turn off or
+    /// on settles from what the device key opens, as with the header intact: the device key form if it opens a
+    /// slot, keeping the key, or the password form if it opens nothing, removing the key (R2, E3).
+    @Test(arguments: [VaultStorageState.Transition.turningOff, .turningOn], [
+        FileDamage.flipped(atOffset: 0),
+        .flipped(atOffset: 11),
+        .flipped(atOffset: 64),
+    ])
+    func recover_whileTurningThePasswordOffOrOn_withARepairableHeader_settlesFromWhatTheDeviceKeyOpens(
+        transition: VaultStorageState.Transition,
+        damage: FileDamage,
+    ) throws {
+        let deviceKey = SymmetricKey(size: .bits256)
+        let wrapped = try TurningHarness(slotKey: .device(deviceKey), deviceKey: deviceKey, transition: transition)
+        let notWrapped = try TurningHarness(
+            slotKey: .password(derivedKey: SymmetricKey(size: .bits256)),
+            deviceKey: SymmetricKey(size: .bits256),
+            transition: transition,
+        )
+        wrapped.fileSystem.damage(wrapped.encryptedFileURL, damage)
+        notWrapped.fileSystem.damage(notWrapped.encryptedFileURL, damage)
+
+        #expect(try wrapped.recovery.recoverAtLaunch() == .deviceKey)
+        #expect(try notWrapped.recovery.recoverAtLaunch() == .password)
+
+        #expect(try wrapped.stateFile.read() == VaultStorageState(
+            mode: .deviceKey,
+            transition: .syncingSystemSurfaces,
+            unlockDeadline: .seconds(1),
+        ))
+        #expect(wrapped.deviceKeyStore.key != nil)
+        #expect(try notWrapped.stateFile.read() == VaultStorageState(
+            mode: .password,
+            transition: .clearingSystemSurfaces,
+            unlockDeadline: .seconds(1),
+        ))
+        #expect(notWrapped.deviceKeyStore.key == nil)
+    }
+
+    /// With the password on, a device key left over goes once it's shown to open nothing, even if the header is
+    /// damaged in fields with one right value, which are put back first. One that opens a vault stays (E3).
+    @Test(arguments: [FileDamage.flipped(atOffset: 0), .flipped(atOffset: 11), .flipped(atOffset: 64)])
+    func recover_passwordMode_withARepairableHeader_deletesALeftoverDeviceKeyThatOpensNothing(
+        damage: FileDamage,
+    ) throws {
+        let deviceKey = SymmetricKey(size: .bits256)
+        let leftOver = try TurningHarness(
+            slotKey: .password(derivedKey: SymmetricKey(size: .bits256)),
+            deviceKey: SymmetricKey(size: .bits256),
+            transition: nil,
+            mode: .password,
+        )
+        let opensAVault = try TurningHarness(
+            slotKey: .device(deviceKey),
+            deviceKey: deviceKey,
+            transition: nil,
+            mode: .password,
+        )
+        leftOver.fileSystem.damage(leftOver.encryptedFileURL, damage)
+        opensAVault.fileSystem.damage(opensAVault.encryptedFileURL, damage)
+
+        #expect(try leftOver.recovery.recoverAtLaunch() == .password)
+        _ = try opensAVault.recovery.recoverAtLaunch()
+
+        #expect(leftOver.deviceKeyStore.key == nil)
+        #expect(opensAVault.deviceKeyStore.key != nil)
+    }
+
     /// Only a key that opens nothing goes.
     @Test
     func recover_passwordMode_keepsADeviceKeyThatOpensAVault() throws {

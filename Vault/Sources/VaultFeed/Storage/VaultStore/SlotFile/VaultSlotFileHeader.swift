@@ -21,8 +21,11 @@ extension VaultSlotFile {
     ///
     /// **Versions.** The version is read straight after the magic, and a file with any version but this one is
     /// refused with `VaultSlotFileError.unsupportedVersion(_:)` before anything else is read. A change to the layout
-    /// of the header or the slots gets a new version, which can use the reserved bytes. Changes inside the payload
-    /// don't need one: the body records its own payload version and compression.
+    /// of the header or the slots gets a new version, which can use the reserved bytes. So does any new KDF id, and
+    /// any use of the reserved bytes or the zero gap: the vault file is read with each field that has one right value
+    /// in version 1 put back (`repairingFieldsWithOneRightValue(in:fileSize:)`), so a version 1 file that used them
+    /// would have them reset, and every password would be wrong. A version of 0, which no version writes, is put back
+    /// too. Changes inside the payload don't need one: the body records its own payload version and compression.
     public struct Header: Equatable, Sendable {
         /// The header's length in bytes.
         public static let length = 128
@@ -109,6 +112,41 @@ extension VaultSlotFile {
             data.append(salt)
             data.append(Data(count: 64))
             return data
+        }
+
+        /// `bytes`, the start of a file `fileSize` bytes long, with each header field that has only one right value
+        /// in this format put back to it: the magic, a version of 0, the slot count, the slot size (from the file's
+        /// size), the KDF id, the zero gap and the reserved bytes. If none of them is damaged, it's `bytes` as they
+        /// are.
+        ///
+        /// None of these fields reaches what the key boxes authenticate: that's the header as `encoded()` writes it,
+        /// with their fixed values and the slot size zeroed. So putting them back changes nothing about which slot
+        /// opens: a slot opens only if the password, the Argon2id parameters and the salt are right. Trying a password
+        /// does the same work as with a header that wasn't damaged, so the attempt shows nothing about the header, or
+        /// about which slot opened.
+        ///
+        /// Left as they are, and refused as before: a file whose size no slot file has, a version above 0 that isn't
+        /// this one, which is most likely a file from a newer app, and what the key is derived from, the Argon2id
+        /// parameters and the salt, which have many right values.
+        static func repairingFieldsWithOneRightValue(in bytes: Data, fileSize: Int) -> Data {
+            guard bytes.count >= length, VaultSlotFile.isPossibleFileSize(fileSize) else { return bytes }
+            let version: UInt16 = bytes.bigEndianInteger(at: 8)
+            guard version == 0 || version == currentVersion else { return bytes }
+            // The values put back are version 1's, the only version this reads. A reader of another version has to
+            // say which of its fields have one right value before it puts any back.
+            assert(currentVersion == 1, "Put back only what has one right value in every version this reads")
+            var header = Data(bytes.prefix(length))
+            header.replaceSubrange(0 ..< magic.count, with: magic)
+            header.replaceBigEndianInteger(at: 8, with: currentVersion)
+            header.replaceBigEndianInteger(at: 10, with: UInt16(VaultSlotFile.slotCount))
+            header.replaceBigEndianInteger(at: 12, with: UInt32((fileSize - length) / VaultSlotFile.slotCount))
+            header.replaceBigEndianInteger(at: 16, with: argon2idKDF)
+            header.replaceSubrange(27 ..< 32, with: Data(count: 5))
+            header.replaceSubrange(64 ..< length, with: Data(count: 64))
+            guard header != bytes.prefix(length) else { return bytes }
+            var repaired = bytes
+            repaired.replaceSubrange(repaired.startIndex ..< repaired.startIndex + length, with: header)
+            return repaired
         }
 
         /// The header as the slots authenticate it: with the slot size zeroed, because growth changes it.

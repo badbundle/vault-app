@@ -513,12 +513,21 @@ changes it for slots the app can't open, and `i` is 2 bytes. It's `VaultSlotFile
 
 - **Versioning.** A reader checks the magic, then the version, and refuses any version it doesn't know before
   reading anything else, so a newer layout is never misread. A change to the header or slot layout gets a new
-  version, and can use the reserved bytes. Version 1 requires them, and the gap after the lanes, to be zero.
+  version, and can use the reserved bytes. Version 1 requires them, and the gap after the lanes, to be zero. A new
+  KDF id, or any use of the reserved bytes or the gap, always needs a new version too: the app reads a version 1
+  vault file with them put back to their one right value, so a version 1 file that used them would have every
+  password come out wrong, counting towards an erase.
   Changes to the payload don't need one: the body records its payload version and compression (0 = none,
   1 = lzfse).
+- **A damaged header.** The app reads the vault file with each header field that has only one right value put back
+  first: the magic, a version of 0, the slot count, the slot size (from the file's length), the KDF id, the zero gap
+  and the reserved bytes. None of them reaches the AAD, which is the header as the app encodes it, with their fixed
+  values and the slot size zeroed, so putting them back changes nothing about which slot opens. Every password does
+  the same work as with an intact header. A version above this one is never put back. The next save writes the
+  header back as it should be (G111).
 - **Header limits.** Before deriving anything, a reader refuses Argon2id parameters outside 8 KiB–1 GiB of memory,
-  1–128 passes and 1–8 lanes, and a slot size that isn't 1 MiB × 2^k up to 4 MiB or doesn't match the file's
-  length. A changed header can't make unlocking run for hours or ask for gigabytes. Before VAULT-128 the limit was
+  1–128 passes and 1–8 lanes, and a file whose length isn't the header and 16 slots of 1 MiB × 2^k up to 4 MiB.
+  Reading the vault file takes the slot size from that length (see the damaged header above). A changed header can't make unlocking run for hours or ask for gigabytes. Before VAULT-128 the limit was
   1–32 passes, so an older Vault refuses a file with more (see [Calibration](#key-derivation)).
 - **Generations and wrap times.** Creating a vault starts its generation at a random value between 1 and 2³² − 1,
   so a new vault's doesn't show how new it is, and every save and rekey increments it. A write is refused if the
@@ -531,8 +540,8 @@ changes it for slots the app can't open, and `i` is 2 bytes. It's `VaultSlotFile
 - **Unused slots** are random bytes. AES-GCM output is indistinguishable from random, so an empty slot, a real
   vault and a duress vault look the same.
 - **The header is authenticated** as AAD, so tampering with the KDF parameters or the salt makes every slot fail
-  closed. The slot size is left out because growth changes it. A changed slot size fails the length and layout
-  checks instead.
+  closed. The slot size is left out because growth changes it. Reading the vault file takes it from the file's
+  length instead, so a changed slot size is put back (G111).
 - **Padding.** Each vault writes its body to fill its slot, so a slot's contents reveal nothing about its size.
 - **Slot size** starts at 1 MiB, which holds about 3,500 typical items or 1,400 heavy-note items once
   compressed. It doubles when any vault outgrows it, up to 4 MiB (about 14,000 typical items, and a 64 MiB file);

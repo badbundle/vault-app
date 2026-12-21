@@ -21,7 +21,9 @@ import os
 ///    (`VaultDeviceWrapStamper.noteUse(ofVaultWrappedAt:)`), and switches the store session to the vault, or reports
 ///    a wrong password.
 ///
-/// So real, duress and wrong passwords do the same work, and finish at the same deadline.
+/// So real, duress and wrong passwords do the same work, and finish at the same deadline. A header damaged only in
+/// fields with one right value is put back as the file is read (`VaultSlotFile.init(repairingTheHeaderOf:)`), so the
+/// work is the same then too, and nothing shows the header was damaged.
 ///
 /// **The deadline** is set when the vault is created, at 1.5 times the derivation calibration expected. If deriving
 /// the key and trying the slots (steps 3 and 4) take more than two thirds of it, for example after a restore onto a
