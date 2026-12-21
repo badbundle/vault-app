@@ -57,8 +57,10 @@ public protocol BackupStorageProvider: Identifiable, Sendable {
     /// - Parameters:
     ///   - data: The PDF backup data to write.
     ///   - filename: The filename to use (e.g., "vault-auto-backup-2025-01-11.pdf").
+    /// - Returns: The configuration it wrote with, which `delete(filename:writtenWith:)` takes.
     /// - Throws: `AutoBackupError.backupFileExists` if a file with that name is there already.
-    func write(data: Data, filename: String) async throws
+    @discardableResult
+    func write(data: Data, filename: String) async throws -> Data
 
     /// List all backup files in the configured location.
     /// - Returns: Array of backup file information, sorted by date (newest first).
@@ -71,4 +73,11 @@ public protocol BackupStorageProvider: Identifiable, Sendable {
     /// Delete a specific backup file.
     /// - Parameter filename: The filename to delete.
     func delete(filename: String) async throws
+
+    /// Deletes a file it wrote while it was set up with `configuration`, from the folder that configuration names,
+    /// whatever it's set up with now, and without changing that.
+    ///
+    /// For a backup whose vault stopped being open while it was written: the providers have been cleared of that
+    /// vault's destination by then, and its vault can't record the file to clean it up later.
+    func delete(filename: String, writtenWith configuration: Data) async throws
 }

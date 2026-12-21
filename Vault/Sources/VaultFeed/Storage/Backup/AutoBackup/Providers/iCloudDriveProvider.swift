@@ -106,7 +106,9 @@ public actor iCloudDriveProvider: BackupStorageProvider {
     /// Writes the backup to a hidden temp file first, then moves it into place, which fails rather than replace a
     /// file that's there: that could be another vault's backup (MANIFESTO C10). A file only in iCloud for now counts
     /// as there.
-    public func write(data: Data, filename: String) async throws {
+    @discardableResult
+    public func write(data: Data, filename: String) async throws -> Data {
+        let destination = try JSONEncoder().encode(config)
         let folderURL = try accessFolder()
         defer { folderURL.stopAccessingSecurityScopedResource() }
 
@@ -124,6 +126,7 @@ public actor iCloudDriveProvider: BackupStorageProvider {
             }
             throw AutoBackupError.writeFailed(reason: error.localizedDescription)
         }
+        return destination
     }
 
     public func listBackups() async throws -> [BackupFileInfo] {
@@ -176,10 +179,23 @@ public actor iCloudDriveProvider: BackupStorageProvider {
         }
     }
 
+    public func delete(filename: String, writtenWith configuration: Data) async throws {
+        let destination = try JSONDecoder().decode(iCloudDriveProviderConfiguration.self, from: configuration)
+        let folderURL = try accessFolder(destination)
+        defer { folderURL.stopAccessingSecurityScopedResource() }
+
+        do {
+            try fileManager.removeItem(at: folderURL.appendingPathComponent(filename))
+        } catch {
+            throw AutoBackupError.cleanupFailed(reason: error.localizedDescription)
+        }
+    }
+
     // MARK: - Private
 
-    private func accessFolder() throws -> URL {
-        guard let bookmark = config.folderBookmark else {
+    /// - Parameter destination: The destination to reach, if not the one it's set up with.
+    private func accessFolder(_ destination: iCloudDriveProviderConfiguration? = nil) throws -> URL {
+        guard let bookmark = (destination ?? config).folderBookmark else {
             throw AutoBackupError.providerNotConfigured
         }
 
@@ -199,7 +215,9 @@ public actor iCloudDriveProvider: BackupStorageProvider {
 
         if isStale {
             // Bookmark is stale, need to reconfigure
-            config.folderBookmark = nil
+            if destination == nil {
+                config.folderBookmark = nil
+            }
             throw AutoBackupError.accessDenied
         }
 
