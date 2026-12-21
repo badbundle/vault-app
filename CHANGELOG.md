@@ -17,6 +17,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Changed
 
+- When an older auto-backup setup is updated, Vault no longer adopts the backups already in its folder to clean up later. Two devices can back up to one iCloud Drive folder, so a file there that this device didn't write could be the other device's, and cleaning up only deletes files it wrote itself. Backups made before the update are never cleaned up automatically, so only you can remove them. Backups made after it are cleaned up as before
 - On the iPhone and iPad, every action in a form is now a row with an icon, like the rows around it, in place of the filled capsule buttons and the plain text buttons: Authenticate, Back Up Now, Choose Folder, Create PDF, Save or Print Backup, the Import rows, Decrypt, Unlock, Delete, Set Backup Password and the rest. A row that opens another screen has a chevron. A row that acts where it is has a tinted title, and a spinner while it works. A row that deletes or replaces is red. Backups is where it shows most: its pages had four kinds of button between them. The lock screen's Unlock button, and the bars along the bottom of the item editor and the Danger Zone, are as they were
 
 ### Fixed

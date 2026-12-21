@@ -57,8 +57,9 @@ public struct AutoBackupConfiguration: Codable, Equatable, Sendable {
 
     /// Whether `backupFilenames` has every backup file the configuration's auto-backup is to clean up.
     ///
-    /// A configuration saved before the files were recorded hasn't. For the plain store, auto-backup then seeds them
-    /// once from the folder, with every file the cleanup it used to do would have deleted (`AutoBackupServiceImpl`).
+    /// A configuration saved before the files were recorded hasn't. For the plain store, auto-backup then marks it
+    /// complete once, with none of the files already in the folder: they could be another device's, so they're never
+    /// cleaned up (`AutoBackupServiceImpl`).
     public var backupFilenamesAreComplete: Bool
 
     /// Creates a default configuration with auto-backup disabled.

@@ -1320,13 +1320,13 @@ extension AutoBackupServiceImplTests {
     }
 }
 
-// MARK: - Seeding the plain store's backup files
+// MARK: - Upgrading the plain store's configuration
 
 extension AutoBackupServiceImplTests {
-    /// Cleaning up used to delete every auto-backup in the folder. The plain store's configuration from then records
-    /// them all once, so they're still cleaned up.
+    /// Two devices can share one folder, so a file in it that this one didn't write could be the other's. An
+    /// upgrade adopts none, and doesn't read the folder.
     @Test
-    func vaultDidChange_withAPlainStoreConfigurationFromBeforeFilesWereRecorded_seedsThemFromTheFolder() async throws {
+    func upgrade_adoptsNoFilesFromTheFolder() async throws {
         await withLeakTracking {
             let provider = BackupStorageProviderStub(id: "test", backups: [
                 BackupFileInfo(
@@ -1345,37 +1345,48 @@ extension AutoBackupServiceImplTests {
             let sut = makeSUT(storage: storage, providers: [provider])
             await sut.vaultDidChange()
 
-            #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-a.pdf", "vault-auto-backup-b.pdf"])
+            #expect(storage.saved[0].backupFilenames.isEmpty)
             #expect(storage.saved[0].backupFilenamesAreComplete)
             #expect(sut.configuration == storage.saved[0])
+            #expect(provider.listBackupsCallCount == 0)
         }
     }
 
-    /// It's seeded once: after that, a file only goes in the list when this configuration's auto-backup writes it.
+    /// It happens once: after that, a file only goes in the list when this configuration's auto-backup writes it.
     @Test
-    func seeding_happensOnce() async throws {
-        await withLeakTracking {
+    func upgrade_happensOnce() async throws {
+        try await withLeakTracking {
+            let clock = EpochClockMock(currentTime: 100 * 86400)
             let provider = BackupStorageProviderStub(id: "test", backups: [
                 BackupFileInfo(
-                    filename: "vault-auto-backup-a.pdf",
+                    filename: "vault-auto-backup-before.pdf",
                     createdDate: Date(timeIntervalSince1970: 0),
                     size: 1,
                 ),
             ])
+            provider.clock = clock
             let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
-            let sut = makeSUT(storage: storage, providers: [provider])
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+            )
             await sut.vaultDidChange()
-            let listings = provider.listBackupsCallCount
+            await sut.forceBackup()
+            let written = Self.filename(at: clock)
 
             await sut.vaultDidChange()
 
-            #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-a.pdf"])
-            #expect(provider.listBackupsCallCount == listings)
+            #expect(storage.saved[0].backupFilenames == [written])
+            #expect(storage.saved[0].backupFilenamesAreComplete)
+            #expect(provider.listBackupsCallCount == 1)
         }
     }
 
+    /// The backups that were in the folder before the upgrade are never cleaned up, however old.
     @Test
-    func seeding_thenCleaningUp_deletesTheOldBackupsTheOldCleanupWould() async throws {
+    func upgrade_thenCleaningUp_neverDeletesAFileFromBeforeIt() async throws {
         await withLeakTracking {
             let clock = EpochClockMock(currentTime: Date(timeIntervalSince1970: 100 * 86400).timeIntervalSince1970)
             let provider = BackupStorageProviderStub(id: "test", backups: [
@@ -1398,14 +1409,56 @@ extension AutoBackupServiceImplTests {
 
             await sut.cleanupOldBackups()
 
-            #expect(provider.deletedFilenames == ["vault-auto-backup-old.pdf"])
-            #expect(storage.saved[0].backupFilenames == ["vault-auto-backup-new.pdf"])
+            #expect(provider.deletedFilenames.isEmpty)
+            #expect(provider.files.map(\.filename) == ["vault-auto-backup-old.pdf", "vault-auto-backup-new.pdf"])
+            #expect(storage.saved[0].backupFilenames.isEmpty)
+        }
+    }
+
+    /// A file the upgraded configuration writes is its own, so it's cleaned up once it's past the retention, and
+    /// the file from before the upgrade is left alone.
+    @Test
+    func upgrade_thenCleaningUp_stillDeletesAFileWrittenAfterIt() async throws {
+        try await withLeakTracking {
+            let day: Double = 86400
+            let clock = EpochClockMock(currentTime: 1000 * day)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(
+                    filename: "vault-auto-backup-before.pdf",
+                    createdDate: Date(timeIntervalSince1970: 0),
+                    size: 1,
+                ),
+            ])
+            provider.clock = clock
+            var legacy = AutoBackupConfiguration.fromBeforeFilesWereRecorded
+            legacy.retentionDays = .days7
+            let storage = TwoVaultConfigurationStorage(first: legacy, isDeviceWide: true)
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(),
+            )
+            await sut.vaultDidChange()
+            let firstFile = Self.filename(at: clock)
+
+            await sut.forceBackup()
+            #expect(storage.saved[0].backupFilenames == [firstFile])
+
+            // The first file is past its retention by the time the next is written.
+            clock.currentTime += 30 * day
+            await sut.forceBackup()
+
+            let secondFile = Self.filename(at: clock)
+            #expect(provider.deletedFilenames == [firstFile])
+            #expect(provider.files.map(\.filename) == ["vault-auto-backup-before.pdf", secondFile])
+            #expect(storage.saved[0].backupFilenames == [secondFile])
         }
     }
 
     /// Never an encrypted vault's: the folder could hold another vault's backups.
     @Test
-    func seeding_neverHappensForAnEncryptedVault() async throws {
+    func upgrade_neverHappensForAnEncryptedVault() async throws {
         await withLeakTracking {
             let provider = BackupStorageProviderStub(id: "test", backups: [
                 BackupFileInfo(
@@ -1424,21 +1477,6 @@ extension AutoBackupServiceImplTests {
 
             #expect(storage.saved[0] == legacy)
             #expect(provider.deletedFilenames.isEmpty)
-        }
-    }
-
-    /// If the folder can't be read, it's left to try again, the next time the vault opens or it cleans up.
-    @Test
-    func seeding_whenTheFolderCannotBeRead_isLeftForLater() async throws {
-        await withLeakTracking {
-            let storage = TwoVaultConfigurationStorage(first: .fromBeforeFilesWereRecorded, isDeviceWide: true)
-            let unreadable = BackupStorageProviderStub(id: "test", listBackupsError: TestError())
-            let sut = makeSUT(storage: storage, providers: [unreadable])
-
-            await sut.vaultDidChange()
-
-            #expect(!storage.saved[0].backupFilenamesAreComplete)
-            #expect(!sut.configuration.backupFilenamesAreComplete)
         }
     }
 }
