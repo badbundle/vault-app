@@ -97,6 +97,7 @@ public struct VaultMainScene: Scene {
             injector: injector,
             pendingOpenItemDetail: $pendingOpenItemDetail,
             initialSelection: initialSelection,
+            ratingRequestPolicy: VaultRoot.ratingRequestPolicy,
         )
         .installToast(position: .top)
         .environment(appLockService)
