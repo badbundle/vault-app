@@ -366,8 +366,9 @@ public final class VaultDataModel {
         currentPayloadHash = hash
     }
 
+    /// The digest of what a backup made now would hold, keys included, as auto-backup records for the backup it made.
     private nonisolated func computeVaultHash() async throws -> Digest<VaultApplicationPayload>.SHA256 {
-        let exported = try await vaultStore.exportVault(userDescription: "")
+        let exported = try await makeExport(userDescription: "")
         return try Digest<VaultApplicationPayload>.SHA256.makeHash(exported)
     }
 }

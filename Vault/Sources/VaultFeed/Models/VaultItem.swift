@@ -1,6 +1,7 @@
 import CryptoEngine
 import Foundation
 import FoundationExtensions
+import VaultBackup
 import VaultCore
 
 /// A `VaultItem` retrieved from storage.
@@ -76,12 +77,29 @@ public struct VaultItem: Equatable, Hashable, Identifiable, Sendable {
 }
 
 extension VaultItem: Digestable {
+    /// Everything a backup holds of the item, as `VaultBackupItemEncoder` writes it, so the digest changes whenever a
+    /// backup of it would: a HOTP counter, its order, its colour or its encryption, as well as its content.
     public var digestableData: some Encodable {
-        struct Container: Encodable {
-            var id: UUID
-            var updatedDate: Date
-        }
-        return Container(id: metadata.id.rawValue, updatedDate: metadata.updated)
+        BackupItemDigestData(item: self)
+    }
+}
+
+/// The item as a backup encodes it, with its tags in order: a set's order can change from one launch to the next,
+/// which would change the digest when nothing else had.
+private struct BackupItemDigestData: Encodable {
+    var item: VaultItem
+
+    func encode(to encoder: any Encoder) throws {
+        var backupItem = try VaultBackupItemEncoder().encode(storedItem: item)
+        let tags = backupItem.tags.sorted { $0.uuidString < $1.uuidString }
+        backupItem.tags = []
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(backupItem, forKey: .item)
+        try container.encode(tags, forKey: .tags)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case item, tags
     }
 }
 

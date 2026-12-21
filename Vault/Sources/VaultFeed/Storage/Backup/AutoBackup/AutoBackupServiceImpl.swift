@@ -387,6 +387,9 @@ public final class AutoBackupServiceImpl: AutoBackupService {
         do {
             // Export on the main actor; it is an in-memory read of the current vault.
             let payload = try await dataModel.makeExport(userDescription: "Auto-backup")
+            // The digest of what this backup holds, not of the vault once it's made: an edit made while the backup is
+            // rendered isn't in it, so the next check must still find a change to back up.
+            let payloadHash = try await Self.hash(of: payload)
 
             // Generate PDF
             let pdfData = try await renderBackupPDF(
@@ -399,7 +402,6 @@ public final class AutoBackupServiceImpl: AutoBackupService {
             // The vault changed while it was exported or rendered: this backup may be of another vault, which
             // mustn't go into this vault's destination.
             guard await isStillForTheOpenVault(generation) else { return }
-            let payloadHash = dataModel.currentPayloadHash
 
             // Write to provider
             setStatus(for: generation, .backingUp(run.with(progress: .init(phase: .saving))))
@@ -409,23 +411,19 @@ public final class AutoBackupServiceImpl: AutoBackupService {
             guard generation == vaultGeneration else { return }
 
             // Update configuration with last backup info
-            if let payloadHash {
-                configuration.lastBackupHash = payloadHash.value.base64EncodedString()
-            }
+            configuration.lastBackupHash = payloadHash.value.base64EncodedString()
             configuration.lastBackupDate = clock.currentDate
             configuration.backupFilenames.append(filename)
             await saveConfiguration()
 
             // Log the event, into this vault's settings only. Nothing else runs between the check and the log.
             guard await isStillForTheOpenVault(generation) else { return }
-            if let payloadHash {
-                backupEventLogger.exportedToAutoBackup(
-                    backupDate: clock.currentDate,
-                    hash: payloadHash,
-                    providerID: provider.id,
-                    vaultToken: eventVaultToken,
-                )
-            }
+            backupEventLogger.exportedToAutoBackup(
+                backupDate: clock.currentDate,
+                hash: payloadHash,
+                providerID: provider.id,
+                vaultToken: eventVaultToken,
+            )
 
             setStatus(for: generation, .completed(clock.currentDate))
 
@@ -458,6 +456,13 @@ public final class AutoBackupServiceImpl: AutoBackupService {
             setStatus(for: generation, .backingUp(run.with(progress: update)))
         }
         return try await pdfData
+    }
+
+    /// Off the main actor, as it encodes every item.
+    private nonisolated static func hash(
+        of payload: VaultApplicationPayload,
+    ) async throws -> Digest<VaultApplicationPayload>.SHA256 {
+        try Digest<VaultApplicationPayload>.SHA256.makeHash(payload)
     }
 
     /// Runs off the main actor: rendering every QR code twice is slow and would otherwise freeze the UI.

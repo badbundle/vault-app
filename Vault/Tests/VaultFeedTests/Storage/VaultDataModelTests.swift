@@ -1313,7 +1313,7 @@ final class VaultDataModelTests {
         await switching.value
 
         let secondsHash = try await Digest<VaultApplicationPayload>.SHA256
-            .makeHash(second.exportVault(userDescription: ""))
+            .makeHash(sut.makeExport(userDescription: ""))
         #expect(sut.currentPayloadHash == secondsHash)
     }
 
@@ -1793,7 +1793,9 @@ final class VaultDataModelTests {
     @Test
     func import_backupWithoutKeys_addsNone() async throws {
         let killphraseKeyStore = KillphraseKeyStoreMock()
+        killphraseKeyStore.loadOrCreateHandler = { .zero() }
         let searchPassphraseKeyStore = SearchPassphraseKeyStoreMock()
+        searchPassphraseKeyStore.loadOrCreateHandler = { .zero() }
         let sut = makeSUT(killphraseKeyStore: killphraseKeyStore, searchPassphraseKeyStore: searchPassphraseKeyStore)
 
         try await sut.importMerge(payload: anyApplicationPayload())

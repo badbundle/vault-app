@@ -37,14 +37,19 @@ public struct VaultApplicationPayload: Sendable, Equatable, Hashable {
 extension VaultApplicationPayload: Digestable {
     public var digestableData: some Encodable {
         // The user description is not included in the digest.
-        // We only want the digest to represent substantive data so we can compare when data has changed.
+        // We only want the digest to represent substantive data so we can compare when data has changed: everything
+        // a backup holds, the keys included, so that any change to what a backup would hold changes the digest.
         struct DigestPayload<I: Encodable, T: Encodable>: Encodable {
             public var items: [I]
             public var tags: [T]
+            public var killphraseKeys: [Data]
+            public var searchPassphraseKeys: [Data]
         }
         return DigestPayload(
             items: items.map(\.digestableData),
             tags: tags.map(\.digestableData),
+            killphraseKeys: killphraseKeys.map(\.data),
+            searchPassphraseKeys: searchPassphraseKeys.map(\.data),
         )
     }
 }
