@@ -239,8 +239,8 @@ extension VaultEncryptionConverter {
             lockEpoch = await session.lock()
             // Nothing saves the plain store's settings once the session has locked (`OpenVaultBackupSettings`).
             var backupSettings = await deviceBackupSettings.read(backupPassword: backupPassword)
-            // Only the plain store seeds its list of backup files from the folder (`AutoBackupServiceImpl`): a vault
-            // never does, as the folder could hold another vault's.
+            // Only the plain store's configuration is upgraded, once, to start its list of backup files empty
+            // (`AutoBackupServiceImpl`): a vault's is never touched, as the folder could hold another vault's.
             backupSettings.autoBackup.backupFilenamesAreComplete = true
             // Read once the session has locked too, so none a restore adds meanwhile is left behind. Without them,
             // nothing is converted: the plain store's phrases would stop working.

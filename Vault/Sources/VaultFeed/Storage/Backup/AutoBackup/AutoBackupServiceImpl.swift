@@ -105,7 +105,7 @@ public final class AutoBackupServiceImpl: AutoBackupService {
             await restoreProviderConfigurations(providerConfigs)
             guard vaultGeneration == 0 else { return }
             updateStatus()
-            await seedBackupFilenamesIfNeeded()
+            await markBackupFilenamesCompleteIfNeeded()
         }
     }
 
@@ -213,7 +213,7 @@ public final class AutoBackupServiceImpl: AutoBackupService {
     /// (`BackupStorageProvider.containsBackup(filename:)`): one only in the cloud for now, or missed by one listing, is
     /// still there, and still to clean up.
     public func cleanupOldBackups() async {
-        await seedBackupFilenamesIfNeeded()
+        await markBackupFilenamesCompleteIfNeeded()
         let generation = vaultGeneration
         let retention = configuration.retentionDays
         let own = Set(configuration.backupFilenames)
@@ -266,20 +266,17 @@ public final class AutoBackupServiceImpl: AutoBackupService {
         }
     }
 
-    /// Seeds the plain store's list of backup files, once, from its folder, if it was saved before the files were
-    /// recorded: every auto-backup file there, which is what cleaning up deleted before. So existing backups are
-    /// still cleaned up once they're past the retention.
+    /// Upgrades the plain store's configuration, once, if it was saved before the files were recorded: it adopts none
+    /// of the files in its folder. The folder can be shared with another device's auto-backup, so a file there that
+    /// this one didn't write may be that device's, and cleaning up only deletes files it wrote itself. Backups from
+    /// before the upgrade are never cleaned up automatically: only the user can remove them.
     ///
     /// Never for an encrypted vault's: the folder could hold another vault's backups (MANIFESTO C10).
-    private func seedBackupFilenamesIfNeeded() async {
+    private func markBackupFilenamesCompleteIfNeeded() async {
         guard !configuration.backupFilenamesAreComplete else { return }
         let generation = vaultGeneration
-        guard let provider = selectedProvider else { return }
-        guard await provider.isConfigured, await isStillForTheOpenVault(generation) else { return }
+        guard await isStillForTheOpenVault(generation) else { return }
         guard configurationStorage.isDeviceWide else { return }
-        guard let backups = try? await provider.listBackups(), generation == vaultGeneration else { return }
-        let recorded = Set(configuration.backupFilenames)
-        configuration.backupFilenames += backups.map(\.filename).filter { !recorded.contains($0) }
         configuration.backupFilenamesAreComplete = true
         await saveConfiguration()
     }
@@ -312,7 +309,7 @@ public final class AutoBackupServiceImpl: AutoBackupService {
         // Again, now the destination is set up, so what's shown of it is this vault's.
         configurationSubject.send(configuration)
         updateStatus()
-        await seedBackupFilenamesIfNeeded()
+        await markBackupFilenamesCompleteIfNeeded()
     }
 
     // MARK: - Monitoring

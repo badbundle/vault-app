@@ -1135,11 +1135,12 @@ payloads.
   - It forgets a file once it has deleted it, or once the provider says the file is gone. A file that's only in the
     cloud, or that one listing missed, is still there.
   - It forgets files that are gone even when backups are kept forever, so the list doesn't grow for them.
-- **Seeding the plain store's list, once.** Cleaning up used to delete every auto-backup in the folder. A plain
-  store configuration saved before the files were recorded is seeded once from the folder, with every file the old
-  cleanup would have deleted, so those backups are still cleaned up. An encrypted vault never seeds its list, since
-  the folder could hold another vault's backups. A conversion that happens before the seed has run leaves those
-  older files for the user to delete.
+- **Upgrading the plain store's list, once.** Cleaning up used to delete every auto-backup in the folder. A plain
+  store configuration saved before the files were recorded is upgraded once, with an empty list: it adopts none of
+  the files in the folder, since two devices can share one folder and a file there may be the other's. Backups from
+  before the upgrade are never cleaned up automatically, and only the user can remove them. An encrypted vault's
+  configuration is never upgraded this way, since the folder could hold another vault's backups. A conversion that
+  happens before the upgrade has run leaves those older files for the user to delete too.
 - **The Backups page** shows the open vault's last backup, its staleness, and whether it has a backup password
   (`VaultDataModel.openVaultDidChange()`). It follows as soon as the settings have reloaded, before auto-backup,
   which may wait for a backup to finish. Anything read for the previous vault that finishes after the change is
