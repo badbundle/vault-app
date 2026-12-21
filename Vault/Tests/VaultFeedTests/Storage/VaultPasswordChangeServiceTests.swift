@@ -1033,6 +1033,39 @@ extension VaultPasswordChangeServiceTests {
         }
     }
 
+    /// The disk fills up at any step: that step and every later one that needs space fail with `ENOSPC`, the clean-up
+    /// included. The next launch finds the vault intact and consistent (W4 in `docs/vault-storage-states.md`).
+    @Test(arguments: Operation.allCases)
+    func operation_diskFullFromAnyStep_recoversAtLaunch(operation: Operation) async throws {
+        let steps = try await Self.stepCount(of: operation)
+
+        for step in 1 ... steps {
+            let sut = try await makeSUT(mode: operation.startMode)
+            let before = try sut.contents()
+            sut.fileSystem.inject(.diskFull(fromStep: step))
+
+            _ = try? await operation.run(on: sut)
+
+            try await expectRecoveredAtLaunch(sut, after: operation, before: before, context: "disk full from \(step)")
+        }
+    }
+
+    /// Storage that's failing: one step throws `EIO`. The next launch finds the vault intact and consistent (W4).
+    @Test(arguments: Operation.allCases)
+    func operation_failingWithAnIOErrorAtAnyStep_recoversAtLaunch(operation: Operation) async throws {
+        let steps = try await Self.stepCount(of: operation)
+
+        for step in 1 ... steps {
+            let sut = try await makeSUT(mode: operation.startMode)
+            let before = try sut.contents()
+            sut.fileSystem.inject(.fail(atStep: step), errorCode: .EIO)
+
+            _ = try? await operation.run(on: sut)
+
+            try await expectRecoveredAtLaunch(sut, after: operation, before: before, context: "EIO at step \(step)")
+        }
+    }
+
     /// A failure before the rename leaves the file as it was, and clears the journal straight away: the app can go
     /// on without relaunching.
     @Test(arguments: [Operation.turnOff, .turnOn])

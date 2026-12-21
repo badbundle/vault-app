@@ -207,6 +207,57 @@ extension EncryptedVaultStoreTests {
         #expect(try await fixture.savedState() == sut.records.state)
     }
 
+    /// The disk is full, or the volume read-only, from any step up to the rename: the save throws why, and leaves the
+    /// file and the store as they were, with no temp file (W1, W2 in `docs/vault-storage-states.md`). Once there's
+    /// space again, the next change saves.
+    @Test(arguments: 1 ... EncryptedVaultStoreTests.renameStep)
+    func save_diskFullOrReadOnlyFromAnyStep_throwsWhyAndLeavesTheFileAndTheStoreAsTheyWere(step: Int) async throws {
+        for (fault, code) in [
+            (FaultInjectingSlotFileSystem.Fault.diskFull(fromStep: step), POSIXErrorCode.ENOSPC),
+            (.readOnly(fromStep: step), .EROFS),
+        ] {
+            let fixture = try EncryptedVaultFixture(state: Self.state(items: [uniqueVaultItem()]))
+            let fileSystem = FaultInjectingSlotFileSystem(wrapping: fixture.file.fileSystem)
+            let sut = try await fixture.through(fileSystem).openStore()
+            let bytesBefore = try fixture.bytes()
+            let stateBefore = await sut.records.state
+
+            fileSystem.inject(fault)
+            await #expect(throws: POSIXError(code), "\(code) from \(Self.stepsOfASave[step - 1])") {
+                try await sut.insert(item: uniqueVaultItem().makeWritable())
+            }
+
+            #expect(try fixture.bytes() == bytesBefore)
+            #expect(await sut.records.state == stateBefore)
+            // A temp file made before the volume went read-only can't be removed until it's writable again.
+            #expect(try fixture.temporaryFileNames().isEmpty || code == .EROFS)
+            fileSystem.inject(nil)
+            try await sut.insert(item: uniqueVaultItem().makeWritable())
+            #expect(try await fixture.savedState() == sut.records.state)
+            #expect(try fixture.temporaryFileNames().isEmpty)
+        }
+    }
+
+    /// Importing a backup over the vault on a full disk leaves the vault as it was (W6).
+    @Test
+    func importAndOverrideVault_diskFull_leavesTheVaultAsItWas() async throws {
+        let fixture = try EncryptedVaultFixture(state: Self.state(items: [uniqueVaultItem()]))
+        let fileSystem = FaultInjectingSlotFileSystem(wrapping: fixture.file.fileSystem)
+        let sut = try await fixture.through(fileSystem).openStore()
+        let bytesBefore = try fixture.bytes()
+        let stateBefore = await sut.records.state
+        let payload = VaultApplicationPayload(userDescription: "", items: [uniqueVaultItem()], tags: [])
+
+        fileSystem.inject(.diskFull(fromStep: 1))
+        await #expect(throws: POSIXError(.ENOSPC)) {
+            try await sut.importAndOverrideVault(payload: payload)
+        }
+
+        #expect(try fixture.bytes() == bytesBefore)
+        #expect(await sut.records.state == stateBefore)
+        #expect(try fixture.temporaryFileNames().isEmpty)
+    }
+
     /// Once the rename has happened the file holds the change, so it's published even if flushing the directory
     /// fails.
     @Test

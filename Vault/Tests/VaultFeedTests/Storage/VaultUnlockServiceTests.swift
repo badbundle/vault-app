@@ -8,9 +8,9 @@ import VaultCore
 @testable import VaultFeed
 
 struct VaultUnlockServiceTests {
-    private let deadline = Duration.seconds(1)
-    private let realSlot = 4
-    private let duressSlot = 11
+    let deadline = Duration.seconds(1)
+    let realSlot = 4
+    let duressSlot = 11
 }
 
 // MARK: - Unlocking
@@ -123,7 +123,8 @@ extension VaultUnlockServiceTests {
 
         #expect(sut.clock.sleeps == [start.advanced(by: deadline)])
         #expect(await sut.session.isLocked)
-        #expect(!sut.log.value.contains("reset the count"))
+        // The password was right, so the attempt isn't left counted towards an erase.
+        #expect(sut.log.value.last == "reset the count")
     }
 
     @Test
@@ -821,6 +822,9 @@ extension VaultUnlockServiceTests {
         var wrappedAt = Date(timeIntervalSince1970: 1_790_000_000)
         /// The slots its duress vaults go in: none unless the test makes one from it.
         var duressSlots: [Int] = []
+        /// What its slot holds instead of the items, encoded as they are: for a payload that's damaged, or from
+        /// another version.
+        var payload: VaultSlotPayload?
     }
 
     struct SUT {
@@ -897,7 +901,7 @@ extension VaultUnlockServiceTests {
     }
 
     /// A file with the given vaults and every other slot random, and a service to unlock it, starting locked.
-    private func makeSUT(
+    func makeSUT(
         vaults: [TestVault],
         kdfParameters: Argon2idParameters = EncryptedVaultFixture.kdfParameters,
         fileSystem: any SlotFileSystem = InMemorySlotFileSystem(),
@@ -915,7 +919,7 @@ extension VaultUnlockServiceTests {
             try contents.createVault(
                 inSlot: vault.slot,
                 rootKey: contents.header.passwordKey(for: vault.password),
-                payload: EncryptedVaultPayload.encode(state),
+                payload: vault.payload ?? EncryptedVaultPayload.encode(state),
                 wrappedAt: vault.wrappedAt,
             )
         }

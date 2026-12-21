@@ -114,6 +114,26 @@ final class InMemorySlotFileSystem: SlotFileSystem {
         }
     }
 
+    /// Damages a file's bytes in place, keeping its protection, as failing storage might.
+    func damage(_ url: URL, _ damage: FileDamage) {
+        state.modify { state in
+            guard let data = state.files[url.path] else { return }
+            state.files[url.path] = damage.applied(to: data)
+        }
+    }
+
+    /// The names of the files in the directory, sorted, apart from the lock file, which every writer creates.
+    func fileNames(in directory: URL) -> [String] {
+        state.get { state in
+            state.files.keys
+                .map { URL(filePath: $0) }
+                .filter { $0.deletingLastPathComponent().path == directory.path }
+                .map(\.lastPathComponent)
+                .filter { $0 != EncryptedVaultFile.lockFileName }
+                .sorted()
+        }
+    }
+
     /// Replaces a file's contents directly, or deletes it, as another process might.
     func setContents(_ data: Data?, at url: URL) {
         state.modify { state in

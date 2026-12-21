@@ -21,6 +21,12 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
         /// tried.
         case failEvery(stepNamed: String, fromStep: Int)
 
+        /// The disk is full from that step on: every step that needs space, creating, flushing or renaming a file,
+        /// throws `ENOSPC`. Reading and removing still work, as they do on a full APFS volume.
+        case diskFull(fromStep: Int)
+        /// The volume is read-only from that step on: every step that changes it throws `EROFS`. Reading still works.
+        case readOnly(fromStep: Int)
+
         /// That step throws, and everything else works.
         static func fail(atStep step: Int) -> Fault {
             .fail(atSteps: [step])
@@ -33,6 +39,8 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
         var log = [String]()
         var fault: Fault?
         var stepsSinceInjecting = 0
+        /// What a failing step throws instead of `InjectedFault`, such as `EIO` for storage that's failing.
+        var errorCode: POSIXErrorCode?
     }
 
     private let base: any SlotFileSystem
@@ -51,10 +59,14 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
     }
 
     /// Makes a step go wrong from now on, counting steps afresh. `nil` stops injecting.
-    func inject(_ fault: Fault?) {
+    ///
+    /// - Parameter errorCode: What a failing step throws, as a `POSIXError`, instead of `InjectedFault`. A full disk
+    ///   always throws `ENOSPC`, and a read-only volume `EROFS`.
+    func inject(_ fault: Fault?, errorCode: POSIXErrorCode? = nil) {
         state.modify { state in
             state.fault = fault
             state.stepsSinceInjecting = 0
+            state.errorCode = errorCode
         }
     }
 
@@ -129,24 +141,39 @@ final class FaultInjectingSlotFileSystem: SlotFileSystem {
     /// Other test doubles call it too, so what they do counts as a step that can fail or crash, in order with the
     /// file system's own.
     func step(_ name: String) throws {
-        let (number, fault) = state.modify { state in
+        let (number, fault, errorCode) = state.modify { state in
             state.log.append(name)
             state.stepsSinceInjecting += 1
-            return (state.stepsSinceInjecting, state.fault)
+            return (state.stepsSinceInjecting, state.fault, state.errorCode)
         }
         sharedLog?.modify { $0.append(name) }
+        let failure: any Error = errorCode.map { POSIXError($0) } ?? InjectedFault()
         switch fault {
         case let .fail(atSteps) where atSteps.contains(number):
-            throw InjectedFault()
+            throw failure
         case let .crash(atStep) where number >= atStep:
-            throw InjectedFault()
+            throw failure
         case let .failThenCrash(failAtStep, crashAtStep) where number == failAtStep || number >= crashAtStep:
-            throw InjectedFault()
+            throw failure
         case let .failEvery(stepName, fromStep) where name == stepName && number >= fromStep:
-            throw InjectedFault()
+            throw failure
+        case let .diskFull(fromStep) where number >= fromStep && Self.needsSpace(name):
+            throw POSIXError(.ENOSPC)
+        case let .readOnly(fromStep) where number >= fromStep && Self.changesTheVolume(name):
+            throw POSIXError(.EROFS)
         default:
             break
         }
+    }
+
+    /// Whether a step needs free space: creating, flushing or renaming a file.
+    private static func needsSpace(_ step: String) -> Bool {
+        ["create ", "flush ", "rename "].contains { step.hasPrefix($0) }
+    }
+
+    /// Whether a step changes the volume.
+    private static func changesTheVolume(_ step: String) -> Bool {
+        ["create ", "flush ", "rename ", "remove "].contains { step.hasPrefix($0) }
     }
 
     private static func isTemporary(_ url: URL) -> Bool {
