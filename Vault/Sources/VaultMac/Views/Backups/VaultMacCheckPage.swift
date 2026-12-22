@@ -104,7 +104,12 @@ struct VaultMacCheckPage: View {
         .padding(28)
     }
 
-    private func checkedStep(_ systemImage: String, _ title: String, _ detail: String, color: Color = .green) -> some View {
+    private func checkedStep(
+        _ systemImage: String,
+        _ title: String,
+        _ detail: String,
+        color: Color = .green,
+    ) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)

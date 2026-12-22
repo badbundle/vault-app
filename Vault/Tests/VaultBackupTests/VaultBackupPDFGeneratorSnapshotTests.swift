@@ -124,7 +124,9 @@ extension VaultBackupPDFGeneratorSnapshotTests {
     /// while it's moved closer.
     private func scanQRCode(on page: PDFPage, in area: CGRect) throws -> String? {
         for scale in [4, 6, 8] as [CGFloat] {
-            if let message = try scanQRCode(on: page, in: area, scale: scale) { return message }
+            if let message = try scanQRCode(on: page, in: area, scale: scale) {
+                return message
+            }
         }
         return nil
     }
