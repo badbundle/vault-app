@@ -15,7 +15,7 @@ SECURITY FEATURES (all off by default)
 
 BACKUPS
 - Backups > Export saves the whole vault as an encrypted PDF once a backup password is set. Backups > Restore imports it from the file, or by scanning its QR codes.
-- Backups > Check a Backup (new in 2.3) opens a backup with its password, from the file or by scanning its QR codes, to confirm it would restore. It changes nothing in the vault.
+- Backups > Check a Backup opens a backup with its password, from the file or by scanning its QR codes, to confirm it would restore. It changes nothing in the vault. Since 2.4 it also shows the backup's seal, a badge and code that match the ones printed on the PDF.
 
 AUTOFILL
 - In iOS Settings > General > AutoFill & Passwords, turn on Vault to fill one-time codes.
