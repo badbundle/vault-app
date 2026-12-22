@@ -10,6 +10,10 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ## [Unreleased]
 
+### Added
+
+- Backup Seal, on iOS and the Mac. Every backup now has a seal: a badge in one of eleven colors with a dial on it, and a code such as SMHX-9FFR, both worked out from the backup's encrypted bytes, so every copy of a backup has the same seal and two backups almost never do. It's printed on the PDF, with its code at the top of every page, shown once a PDF backup is saved, and shown on the password screen when restoring or checking a backup, so you can see it's the one you meant. Check a Backup stamps the seal in once the backup opens, then says how Vault checked it: the key made from its password and how (such as Argon2id, 512 MiB, 32 passes, 4 lanes), that nothing has changed since it was made, and that everything in it decodes. The seal says nothing about what's in the backup, and Vault keeps no record of it
+
 ### Changed
 
 - When an older auto-backup setup is updated, Vault no longer adopts the backups already in its folder to clean up later. Two devices can back up to one iCloud Drive folder, so a file there that this device didn't write could be the other device's, and cleaning up only deletes files it wrote itself. Backups made before the update are never cleaned up automatically, so only you can remove them. Backups made after it are cleaned up as before
