@@ -203,6 +203,30 @@ struct BackupCheckViewModelTests {
         }
     }
 
+    @Test(arguments: [
+        (VaultKeyDeriver.Signature.backupSecureV2.rawValue, true),
+        (VaultKeyDeriver.Signature.backupSecureV1ThenV2.rawValue, true),
+        (VaultKeyDeriver.Signature.backupSecureV1.rawValue, false),
+        (VaultKeyDeriver.Signature.backupFastV2.rawValue, false),
+        ("unknown", false),
+    ])
+    func backupDidOpen_saysWhetherTheBackupUsesTheLatestEncryption(signature: String, isLatest: Bool) throws {
+        withLeakTracking {
+            let sut = makeSUT()
+            var encryptedVault = anyEncryptedVault()
+            encryptedVault.keygenSignature = signature
+            sut.check(encryptedVault: encryptedVault)
+
+            sut.backupDidOpen()
+
+            guard case let .opened(checked) = sut.state else {
+                Issue.record("Expected the backup to have opened")
+                return
+            }
+            #expect(checked.usesLatestEncryption == isLatest)
+        }
+    }
+
     /// Closing the scanner's sheet can clear the password prompt before the backup opens: it still says which backup
     /// opened.
     @Test

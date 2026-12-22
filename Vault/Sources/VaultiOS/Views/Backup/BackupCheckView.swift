@@ -87,7 +87,7 @@ struct BackupCheckView: View {
     private var headerSection: some View {
         BackupImportHeaderSection(
             title: "Check a Backup",
-            subtitle: "Make sure a backup opens with its password, without restoring it. Nothing on this device changes.",
+            subtitle: "Test a backup's password without restoring it.",
             systemImage: "doc.text.magnifyingglass",
             color: .accentColor,
             error: error,
@@ -99,7 +99,7 @@ struct BackupCheckView: View {
         Section {
             BackupHeroHeader(
                 title: "This Backup Opens",
-                subtitle: "Its password is right, and everything in it can be restored. Nothing on this device was changed.",
+                subtitle: "It can be restored with this password.",
                 icon: .seal(checked.seal),
                 iconSize: 56,
                 bouncesOnAppear: true,
@@ -118,7 +118,7 @@ struct BackupCheckView: View {
     private func howCheckedSection(_ checked: BackupCheckViewModel.CheckedBackup) -> some View {
         Section {
             ForEach(Array(Self.steps(for: checked).enumerated()), id: \.offset) { index, step in
-                FormRow(image: Image(systemName: step.systemImage), color: .green) {
+                FormRow(image: Image(systemName: step.systemImage), color: step.color) {
                     TextAndSubtitle(title: step.title, subtitle: step.detail)
                 }
                 .accessibilityElement(children: .combine)
@@ -134,9 +134,9 @@ struct BackupCheckView: View {
                 )
             }
         } header: {
-            Text("How Vault Checked It")
+            Text("Checks")
         } footer: {
-            Text("Encrypted backup format \(checked.formatVersion).")
+            Text("Backup format \(checked.formatVersion)")
         }
     }
 
@@ -144,26 +144,38 @@ struct BackupCheckView: View {
         var systemImage: String
         var title: String
         var detail: String
+        var color: Color = .green
     }
 
     private static func steps(for checked: BackupCheckViewModel.CheckedBackup) -> [Step] {
         [
             Step(
                 systemImage: "key.horizontal.fill",
-                title: "Key Made From Its Password",
-                detail: checked.keyDerivation.map { "\($0), slow on purpose, so guessing is slow too." }
-                    ?? "Slow on purpose, so guessing is slow too.",
+                title: "Password-Derived Key",
+                detail: checked.keyDerivation ?? "Slow to guess by design",
             ),
             Step(
                 systemImage: "checkmark.seal.fill",
-                title: "Unchanged Since It Was Made",
-                detail: "AES-256-GCM checked every byte against the backup's authentication tag.",
+                title: "Unmodified",
+                detail: "AES-256-GCM tag verified",
             ),
             Step(
                 systemImage: "square.stack.3d.up.fill",
-                title: "Everything in It Can Be Restored",
-                detail: "It decoded in full, as a restore would. Vault kept none of it.",
+                title: "Fully Readable",
+                detail: "All contents decoded, none kept",
             ),
+            checked.usesLatestEncryption
+                ? Step(
+                    systemImage: "lock.fill",
+                    title: "Latest Encryption",
+                    detail: "Vault's strongest for backups",
+                )
+                : Step(
+                    systemImage: "exclamationmark.triangle.fill",
+                    title: "Older Encryption",
+                    detail: "Make a new backup to use the latest",
+                    color: .orange,
+                ),
         ]
     }
 
@@ -181,7 +193,7 @@ struct BackupCheckView: View {
         Section {
             FormActionRow(
                 "Choose a PDF Backup",
-                subtitle: "A PDF backup or an auto-backup, from Files.",
+                subtitle: "PDF backup or auto-backup",
                 systemImage: "doc.text.fill",
                 color: .accentColor,
                 kind: .disclosure,
@@ -202,7 +214,7 @@ struct BackupCheckView: View {
 
             FormActionRow(
                 "Scan QR Codes",
-                subtitle: "From a printed PDF backup.",
+                subtitle: "Printed PDF backup",
                 systemImage: "qrcode.viewfinder",
                 color: .indigo,
                 kind: .disclosure,
@@ -212,7 +224,7 @@ struct BackupCheckView: View {
                 modal = .cameraScanning
             }
         } footer: {
-            Text("The backup is opened only to check it, then forgotten. Nothing in it is added to your vault.")
+            Text("Nothing is added to your vault.")
         }
     }
 }

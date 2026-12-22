@@ -14,6 +14,17 @@ public struct VerticalTilingDataBlockLayout: PageLayout, RectSeriesLayout {
         self.spacing = spacing
     }
 
+    /// Tiles that leave room for a number around each image (`PDFDataBlockDocumentRenderer.numbersImages`).
+    ///
+    /// The number never makes an image smaller, as smaller codes are harder to scan: there are as many tiles in a row
+    /// as leave each image at least the size it'd be with `imagesPerRow` of them and no numbers.
+    public static func numbered(bounds: CGRect, imagesPerRow: UInt, spacing: CGFloat) -> Self {
+        let unnumbered = Self(bounds: bounds, tilesPerRow: imagesPerRow, spacing: spacing)
+        let smallestTile = unnumbered.sideLength + DataBlockNumberBorder.inset * 2
+        let tilesPerRow = ((bounds.width + spacing) / (smallestTile + spacing)).rounded(.down)
+        return Self(bounds: bounds, tilesPerRow: UInt(max(1, tilesPerRow)), spacing: spacing)
+    }
+
     /// Gets the rect for this index.
     public func rect(atIndex index: UInt) -> CGRect? {
         let provisionalRect = CGRect(

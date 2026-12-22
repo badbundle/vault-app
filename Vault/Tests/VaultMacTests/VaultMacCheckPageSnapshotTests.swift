@@ -25,6 +25,20 @@ struct VaultMacCheckPageSnapshotTests {
     /// The backup opened: the page says so, and nothing about what's in it.
     @Test(arguments: MacAppearance.allCases)
     func opened(appearance: MacAppearance) throws {
+        try assertOpenedSnapshot(signature: .backupSecureV2, appearance: appearance)
+    }
+
+    /// The backup opened, but an older version of Vault made it: the last check is a warning.
+    @Test(arguments: MacAppearance.allCases)
+    func openedOlderEncryption(appearance: MacAppearance) throws {
+        try assertOpenedSnapshot(signature: .backupSecureV1, appearance: appearance)
+    }
+
+    private func assertOpenedSnapshot(
+        signature: VaultKeyDeriver.Signature,
+        appearance: MacAppearance,
+        testName: String = #function,
+    ) throws {
         let viewModel = BackupCheckViewModel()
         viewModel.check(encryptedVault: EncryptedVault(
             version: "1.0.0",
@@ -32,7 +46,7 @@ struct VaultMacCheckPageSnapshotTests {
             authentication: Data(repeating: 0x11, count: 16),
             encryptionIV: Data(repeating: 0x22, count: 12),
             keygenSalt: Data(repeating: 0x33, count: 32),
-            keygenSignature: VaultKeyDeriver.Signature.backupSecureV2.rawValue,
+            keygenSignature: signature.rawValue,
         ))
         viewModel.backupDidOpen()
         let view = try VaultMacCheckPage(services: Self.services(), viewModel: viewModel)
@@ -41,6 +55,7 @@ struct VaultMacCheckPageSnapshotTests {
             of: view,
             as: .macWindow(width: 560, height: 420, appearance: appearance.name),
             named: appearance.rawValue,
+            testName: testName,
         )
     }
 

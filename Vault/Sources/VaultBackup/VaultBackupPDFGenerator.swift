@@ -34,12 +34,13 @@ public struct VaultBackupPDFGenerator {
             ),
             imageRenderer: QRCodeImageRenderer(),
             blockLayout: { rect in
-                VerticalTilingDataBlockLayout(
+                VerticalTilingDataBlockLayout.numbered(
                     bounds: rect,
-                    tilesPerRow: size.idealNumberOfHorizontalSquaresForPaperSize,
+                    imagesPerRow: size.idealNumberOfHorizontalSquaresForPaperSize,
                     spacing: 5,
                 )
             },
+            numbersImages: true,
         )
         let documentRenderer = VaultExportPDFDocumentRenderer(
             renderer: blockDocumentRenderer,

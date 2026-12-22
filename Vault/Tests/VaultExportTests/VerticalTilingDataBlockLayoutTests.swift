@@ -4,6 +4,25 @@ import Testing
 import VaultExport
 
 struct VerticalTilingDataBlockLayoutTests {
+    /// Smaller codes are harder to scan, so leaving room for the numbers takes tiles off a row instead.
+    @Test(arguments: [
+        A2DocumentSize(), A3DocumentSize(), A4DocumentSize(), A5DocumentSize(),
+        USLetterDocumentSize(), USLegalDocumentSize(), USTabloidDocumentSize(), USLedgerDocumentSize(),
+    ] as [any PDFDocumentSize])
+    func numbered_neverMakesImagesSmaller(size: any PDFDocumentSize) throws {
+        let margins = size.pointMargins
+        let bounds = CGRect(x: 0, y: 0, width: size.pointSize().width - margins.left - margins.right, height: 500)
+        let imagesPerRow = size.idealNumberOfHorizontalSquaresForPaperSize
+        let unnumbered = VerticalTilingDataBlockLayout(bounds: bounds, tilesPerRow: imagesPerRow, spacing: 5)
+
+        let numbered = VerticalTilingDataBlockLayout.numbered(bounds: bounds, imagesPerRow: imagesPerRow, spacing: 5)
+
+        let unnumberedImage = try #require(unnumbered.rect(atIndex: 0))
+        let numberedTile = try #require(numbered.rect(atIndex: 0))
+        // The number takes 7.5 points on each side.
+        #expect(numberedTile.width - 15 >= unnumberedImage.width - 0.001)
+    }
+
     @Test
     func rect_isOriginForFirstPosition() {
         let sut = makeSUT(size: .square(90), tilesPerRow: 3)

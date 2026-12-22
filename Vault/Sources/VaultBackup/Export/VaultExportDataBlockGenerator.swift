@@ -25,8 +25,7 @@ struct VaultExportDataBlockGenerator {
             ),
             content: [],
         )
-        document.content.append(.title(makeTitle()))
-        document.content.append(.figure(makeSealFigure()))
+        document.content.append(.figure(makeSealedTitleFigure()))
         for descriptionLabel in makeUserDescriptionLabels() {
             document.content.append(.title(descriptionLabel))
         }
@@ -38,62 +37,63 @@ struct VaultExportDataBlockGenerator {
 }
 
 extension VaultExportDataBlockGenerator {
-    private func makeTitle() -> DataBlockLabel {
-        .init(
-            text: localized(key: "Vault Export"),
-            font: .systemFont(ofSize: 26, weight: .heavy),
-            padding: .init(top: 8, left: 0, bottom: 8, right: 0),
-        )
-    }
-
     private var seal: BackupSeal {
         BackupSeal(encryptedVault: payload.encryptedVault)
     }
 
-    /// The backup's seal, and what it's for, so a PDF and the seal Check a Backup shows can be matched.
-    private func makeSealFigure() -> DataBlockFigure {
+    /// The document's title, with the backup's seal in front of it and the seal's code under it, so a PDF and the
+    /// seal Check a Backup shows can be matched.
+    private func makeSealedTitleFigure() -> DataBlockFigure {
         let seal = seal
-        let sealSize: CGFloat = 64
+        let sealSize: CGFloat = 56
+        let title = localized(key: "Sealed Vault Export")
+        let subtitle = localized(key: "Seal \(seal.code)")
         return DataBlockFigure(
-            name: "Seal \(seal.code)",
+            name: "\(title), \(subtitle)",
             height: sealSize,
-            padding: .init(top: 4, left: 0, bottom: 8, right: 0),
+            padding: .init(top: 8, left: 0, bottom: 8, right: 0),
         ) { context, rect in
-            let sealRect = CGRect(x: rect.minX, y: rect.minY, width: sealSize, height: sealSize)
-            BackupSealArtwork(seal: seal).draw(in: context, rect: sealRect)
-
-            let textX = sealRect.maxX + 14
-            let textWidth = rect.maxX - textX
-            let code = NSAttributedString(
-                string: localized(key: "Seal \(seal.code)"),
+            let gap: CGFloat = 12
+            let availableWidth = rect.width - sealSize - gap
+            func makeTitleText(fontSize: CGFloat) -> NSAttributedString {
+                NSAttributedString(
+                    string: title,
+                    attributes: [
+                        .font: PlatformFont.systemFont(ofSize: fontSize, weight: .heavy),
+                        .foregroundColor: PlatformColor.black,
+                    ],
+                )
+            }
+            var titleText = makeTitleText(fontSize: 26)
+            if titleText.size().width > availableWidth {
+                // Small paper, such as A5: shrink the title to stay on one line, with a little to spare.
+                titleText = makeTitleText(fontSize: (26 * availableWidth / titleText.size().width * 0.98)
+                    .rounded(.down))
+            }
+            let subtitleText = NSAttributedString(
+                string: subtitle,
                 attributes: [
-                    .font: PlatformFont.monospacedSystemFont(ofSize: 15, weight: .semibold),
-                    .foregroundColor: PlatformColor.black,
-                ],
-            )
-            let caption = NSAttributedString(
-                string: localized(
-                    key: "Every copy of this backup has this seal. When Vault checks or restores it, the seal it shows should match.",
-                ),
-                attributes: [
-                    .font: PlatformFont.systemFont(ofSize: 8),
+                    .font: PlatformFont.monospacedSystemFont(ofSize: 14, weight: .semibold),
                     .foregroundColor: PlatformColor.gray,
                 ],
             )
-            let codeHeight = code.boundingRect(
-                with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
-                options: .usesLineFragmentOrigin,
-                context: nil,
-            ).height
-            let captionHeight = caption.boundingRect(
-                with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
-                options: .usesLineFragmentOrigin,
-                context: nil,
-            ).height
-            let gap: CGFloat = 3
-            let top = rect.minY + (sealSize - codeHeight - gap - captionHeight) / 2
-            code.draw(in: CGRect(x: textX, y: top, width: textWidth, height: codeHeight))
-            caption.draw(in: CGRect(x: textX, y: top + codeHeight + gap, width: textWidth, height: captionHeight))
+            let titleHeight = titleText.size().height
+            let subtitleHeight = subtitleText.size().height
+            let textWidth = min(
+                max(titleText.size().width, subtitleText.size().width).rounded(.up),
+                availableWidth,
+            )
+
+            // The seal and the text beside it are centred on the page together, as the text below them is.
+            let sealX = rect.midX - (sealSize + gap + textWidth) / 2
+            BackupSealArtwork(seal: seal).draw(
+                in: context,
+                rect: CGRect(x: sealX, y: rect.minY, width: sealSize, height: sealSize),
+            )
+            let textX = sealX + sealSize + gap
+            let top = rect.minY + (sealSize - titleHeight - subtitleHeight) / 2
+            titleText.draw(in: CGRect(x: textX, y: top, width: textWidth, height: titleHeight))
+            subtitleText.draw(in: CGRect(x: textX, y: top + titleHeight, width: textWidth, height: subtitleHeight))
         }
     }
 
@@ -112,11 +112,16 @@ extension VaultExportDataBlockGenerator {
             }
     }
 
+    /// How to import the backup, then what its seal is for.
     private func makeQRCodeHelperLabel(totalCodes: Int) -> DataBlockLabel {
-        .init(
-            text: localized(
-                key: "Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are \(totalCodes) QR codes.",
-            ),
+        let importHelp = localized(
+            key: "Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are \(totalCodes) QR codes.",
+        )
+        let sealHelp = localized(
+            key: "Every copy of this backup has the same seal. When Vault checks or restores it, the seal it shows should match.",
+        )
+        return .init(
+            text: "\(importHelp) \(sealHelp)",
             font: .systemFont(ofSize: 8),
             textColor: .gray,
             padding: .init(top: 12, left: 0, bottom: 8, right: 0),

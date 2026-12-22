@@ -7,7 +7,7 @@
     "Created %@ · Seal %@" : {
       "extractionState" : "manual"
     },
-    "Every copy of this backup has this seal. When Vault checks or restores it, the seal it shows should match." : {
+    "Every copy of this backup has the same seal. When Vault checks or restores it, the seal it shows should match." : {
       "extractionState" : "manual"
     },
     "Page %lld of %lld" : {
@@ -16,7 +16,7 @@
     "Seal %@" : {
       "extractionState" : "manual"
     },
-    "Vault Export" : {
+    "Sealed Vault Export" : {
       "extractionState" : "manual"
     },
     "Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are %lld QR codes." : {

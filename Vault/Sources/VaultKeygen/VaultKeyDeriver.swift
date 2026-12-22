@@ -115,6 +115,20 @@ extension VaultKeyDeriver {
             }
         }
 
+        /// Whether a backup's key made this way took the strongest derivation Vault has for backups, which every backup
+        /// password set now uses.
+        ///
+        /// One carried on from v1 counts: it ends with all of v2's Argon2id. A fast one doesn't, as it's only for
+        /// debug builds.
+        public var isLatestForBackups: Bool {
+            switch self {
+            case .backupSecureV2, .backupSecureV1ThenV2: true
+            case .backupFastV1, .backupSecureV1, .backupFastV2, .backupFastV1ThenV2: false
+            case .testing, .failing: false
+            case .itemFastV1, .itemSecureV1, .itemFastV2, .itemSecureV2: false
+            }
+        }
+
         /// The derivation a stored backup password's key moves to, or `nil` if Vault has none stronger for it.
         ///
         /// Only the key is stored, never the password, so the new derivation carries on from the stored key

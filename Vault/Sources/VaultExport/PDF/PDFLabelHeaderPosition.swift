@@ -17,17 +17,11 @@ enum PDFLabelHeaderPosition {
         }
     }
 
-    var lineBreakMode: NSLineBreakMode {
-        switch self {
-        case .left: .byTruncatingTail
-        case .right: .byTruncatingHead
-        }
-    }
-
-    func xPosition(width: CGFloat, margins: PlatformEdgeInsets) -> CGFloat {
+    /// Where a label `width` wide starts, in a header `headerWidth` wide.
+    func xPosition(width: CGFloat, headerWidth: CGFloat, margins: PlatformEdgeInsets) -> CGFloat {
         switch self {
         case .left: margins.left
-        case .right: width + margins.left
+        case .right: margins.left + headerWidth - width
         }
     }
 }

@@ -105,6 +105,8 @@ struct DeviceTransferExportView: View {
                 selectedIndexes: Set([currentIndex]),
             )
             .padding(.horizontal)
+            // The line above says the same for VoiceOver.
+            .accessibilityHidden(true)
         }
     }
 

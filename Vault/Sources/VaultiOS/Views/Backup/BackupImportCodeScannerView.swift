@@ -122,13 +122,16 @@ struct BackupImportCodeScannerView: View {
             .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
 
-            // The line above says the same for VoiceOver.
             BackupImportCodeStateVisualizerView(
                 totalCount: state.totalNumberOfShards,
                 selectedIndexes: state.collectedShardIndexes,
             )
             .padding(.vertical, 4)
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Codes Left to Scan"))
+            .accessibilityValue(Text(
+                state.remainingShardIndexes.sorted().map { String($0 + 1) }.joined(separator: ", "),
+            ))
         }
     }
 }
