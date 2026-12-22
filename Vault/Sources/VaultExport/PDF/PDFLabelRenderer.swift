@@ -10,7 +10,7 @@ final class PDFLabelRenderer {
         let labelFontSize = 9.0
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = position.textAlignment
-        paragraphStyle.lineBreakMode = position.lineBreakMode
+        paragraphStyle.lineBreakMode = .byWordWrapping
         return NSAttributedString(
             string: text,
             attributes: [

@@ -17,17 +17,21 @@ public struct PDFDataBlockDocumentRenderer<
     public let rendererFactory: any PDFRendererFactory
     public let imageRenderer: ImageRenderer
     public let blockLayout: (CGRect) -> RectLayout
+    /// Whether each image in a data block has its number, from 1, around it (`DataBlockNumberBorder`).
+    public let numbersImages: Bool
 
     public init(
         documentSize: any PDFDocumentSize,
         rendererFactory: any PDFRendererFactory,
         imageRenderer: ImageRenderer,
         blockLayout: @escaping (CGRect) -> RectLayout,
+        numbersImages: Bool = false,
     ) {
         self.documentSize = documentSize
         self.rendererFactory = rendererFactory
         self.imageRenderer = imageRenderer
         self.blockLayout = blockLayout
+        self.numbersImages = numbersImages
     }
 
     public func render(document: DataBlockDocument, progress: @escaping (Double) -> Void) throws -> PDFDocument {
@@ -57,6 +61,7 @@ public struct PDFDataBlockDocumentRenderer<
                             images: imageData,
                             imageRenderer: imageRenderer,
                             rectSeriesLayout: blockLayout,
+                            numbersImages: numbersImages,
                         ) {
                             processedImages += 1
                             progress(Double(processedImages) / Double(totalImages))
@@ -176,22 +181,27 @@ private final class PDFDocumentDrawerHelper<Layout: PageLayout> {
         images: [Data],
         imageRenderer: some ImageDataRenderer,
         rectSeriesLayout: @escaping (CGRect) -> some RectSeriesLayout,
+        numbersImages: Bool,
         onImageProcessed: () -> Void,
     ) throws(PDFContentDrawerer.DrawError) {
         var currentImageNumberOnPage: UInt = 0
         var currentLayoutEngine = rectSeriesLayout(contentArea.currentBounds)
 
-        for imageData in images {
+        for (index, imageData) in images.enumerated() {
             defer { currentImageNumberOnPage += 1 }
 
             let drawerer = PDFContentDrawerer { [self] in
                 guard let rect = currentLayoutEngine.rect(atIndex: currentImageNumberOnPage) else {
                     return .failure(.insufficientSpace)
                 }
-                guard let image = imageRenderer.resizing(to: rect.size).makeImage(fromData: imageData) else {
+                let border = numbersImages ? DataBlockNumberBorder(number: index + 1) : nil
+                let inset = border == nil ? 0 : DataBlockNumberBorder.inset
+                let imageRect = rect.insetBy(dx: inset, dy: inset)
+                guard let image = imageRenderer.resizing(to: imageRect.size).makeImage(fromData: imageData) else {
                     return .failure(.contentMissing)
                 }
-                image.drawUpright(in: rect)
+                image.drawUpright(in: imageRect)
+                border?.draw(in: context.cgContext, rect: rect)
                 contentArea.didDrawContent(at: rect)
                 return .success(.didDrawToDocument)
             } makeNewPage: { [self] in
@@ -215,19 +225,32 @@ private final class PDFDocumentDrawerHelper<Layout: PageLayout> {
         drawHeaderIfNeeded()
     }
 
+    /// Draws the page's header in full: a label that doesn't fit on one line wraps, and is never cut short.
     private func drawHeaderIfNeeded() {
         guard let header = headerGenerator.makeHeader(pageNumber: currentPage) else { return }
-        for label in header.allHeaderLabels {
-            let headerBottomSpacing = 8.0
-            let attributedString = labelRenderer.makeAttributedTextForHeader(text: label.text, position: label.position)
-            let width = contentArea.currentBounds.width / 2
+        let headerBottomSpacing = 8.0
+        let headerWidth = contentArea.currentBounds.width
+        let labels = header.allHeaderLabels.map { label in
+            (
+                position: label.position,
+                text: labelRenderer.makeAttributedTextForHeader(text: label.text, position: label.position),
+            )
+        }
+        for (index, label) in labels.enumerated() {
+            let attributedString = label.text
+            let otherLabel = labels.indices.contains(1 - index) ? labels[1 - index].text : nil
+            let width = headerLabelWidth(besides: otherLabel, headerWidth: headerWidth)
             let boundingRect = attributedString.boundingRect(
                 with: CGSize(width: width, height: .greatestFiniteMagnitude),
                 options: .usesLineFragmentOrigin,
                 context: nil,
             )
             let rect = CGRect(
-                x: label.position.xPosition(width: width, margins: documentSize.pointMargins),
+                x: label.position.xPosition(
+                    width: width,
+                    headerWidth: headerWidth,
+                    margins: documentSize.pointMargins,
+                ),
                 y: documentSize.pointMargins.top,
                 width: width,
                 height: boundingRect.height + headerBottomSpacing,
@@ -235,6 +258,13 @@ private final class PDFDocumentDrawerHelper<Layout: PageLayout> {
             attributedString.draw(in: rect)
             contentArea.didDrawContent(at: rect)
         }
+    }
+
+    /// How wide a header's label can be: all that the other label on its line leaves, and at least half the header.
+    private func headerLabelWidth(besides otherLabel: NSAttributedString?, headerWidth: CGFloat) -> CGFloat {
+        guard let otherLabel else { return headerWidth }
+        let spacing = 8.0
+        return max(headerWidth / 2, headerWidth - otherLabel.size().width.rounded(.up) - spacing)
     }
 }
 

@@ -12,6 +12,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Added
 
+- Every QR code on a PDF backup now has its number printed around it, such as #3. When you scan a backup, Vault shows the numbers still to scan, so a code you missed is easy to find. The numbers are outside the codes, which are no smaller and no harder to scan
 - Backup Seal, on iOS and the Mac. Every backup now has a seal: a badge in one of eleven colors with a dial on it, and a code such as SMHX-9FFR, both worked out from the backup's encrypted bytes, so every copy of a backup has the same seal and two backups almost never do. It's printed on the PDF beside its title, now Sealed Vault Export, with its code under the title and at the top of every page, shown once a PDF backup is saved, and shown on the password screen when restoring or checking a backup, so you can see it's the one you meant. Check a Backup stamps the seal in once the backup opens, then says how Vault checked it: the password-derived key and its settings (such as Argon2id, 512 MiB, 32 passes, 4 lanes), that the backup is unmodified, and that it's fully readable. The seal says nothing about what's in the backup, and Vault keeps no record of it
 
 ### Changed
