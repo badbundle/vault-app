@@ -48,14 +48,18 @@ public final class BackupCheckViewModel {
         public let seal: BackupSeal
         /// How its key was derived from the password, such as "Argon2id, 512 MiB, 32 passes, 4 lanes".
         public let keyDerivation: String?
+        /// Whether that's the strongest way Vault has. If not, the backup still restores, but a new one is better
+        /// protected.
+        public let usesLatestEncryption: Bool
         /// The version of the encrypted backup's format, such as "1.0.0".
         public let formatVersion: String
 
         public init(id: UUID = UUID(), encryptedVault: EncryptedVault) {
             self.id = id
             seal = BackupSeal(encryptedVault: encryptedVault)
-            keyDerivation = (try? VaultKeyDeriver.Signature(tryFromString: encryptedVault.keygenSignature))?
-                .derivationDescription
+            let signature = try? VaultKeyDeriver.Signature(tryFromString: encryptedVault.keygenSignature)
+            keyDerivation = signature?.derivationDescription
+            usesLatestEncryption = signature?.isLatestForBackups ?? false
             let version = encryptedVault.version
             formatVersion = "\(version.major).\(version.minor).\(version.patch)"
         }

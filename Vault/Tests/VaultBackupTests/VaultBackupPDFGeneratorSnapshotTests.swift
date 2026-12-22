@@ -92,10 +92,13 @@ struct VaultBackupPDFGeneratorSnapshotTests {
         var number = 0
         repeat {
             number += 1
-            // The area the number is printed around, scanned alone, as someone holding a camera over it would.
+            // The area the number is printed around, scanned alone, as someone holding a camera over it would. It goes
+            // out past the outline, to half way to the next code.
             let printed = pdf.findString("#\(number)", withOptions: .literal).map { $0.bounds(for: page) }
             let area = try #require(printed.first, "No #\(number)")
-            let message = try #require(try scanQRCode(on: page, in: printed.reduce(area) { $0.union($1) }))
+            #expect(printed.count >= 20, "#\(number) isn't on each side at least 5 times")
+            let block = printed.reduce(area) { $0.union($1) }.insetBy(dx: -4, dy: -4)
+            let message = try #require(try scanQRCode(on: page, in: block))
             try decoder.add(shardData: Data(message.utf8))
             #expect(decoder.state?.collectedIndexes == Set(0 ..< number), "#\(number) is around another code")
         } while !decoder.isReadyToDecode && number < 9
@@ -116,8 +119,17 @@ extension VaultBackupPDFGeneratorSnapshotTests {
     }
 
     /// The text of the QR code in this area of the page.
+    ///
+    /// `CIDetector` misses some codes at some sizes, whatever is around them, so it looks at a few, as a camera does
+    /// while it's moved closer.
     private func scanQRCode(on page: PDFPage, in area: CGRect) throws -> String? {
-        let scale: CGFloat = 8
+        for scale in [4, 6, 8] as [CGFloat] {
+            if let message = try scanQRCode(on: page, in: area, scale: scale) { return message }
+        }
+        return nil
+    }
+
+    private func scanQRCode(on page: PDFPage, in area: CGRect, scale: CGFloat) throws -> String? {
         let context = try #require(CGContext(
             data: nil,
             width: Int(area.width * scale),

@@ -82,6 +82,16 @@ struct VaultMacCheckPage: View {
                     "Fully readable",
                     "All contents decoded, none kept",
                 )
+                if checked.usesLatestEncryption {
+                    checkedStep("lock.fill", "Latest encryption", "Vault's strongest for backups")
+                } else {
+                    checkedStep(
+                        "exclamationmark.triangle.fill",
+                        "Older encryption",
+                        "Make a new backup to use the latest",
+                        color: .orange,
+                    )
+                }
             }
             .frame(maxWidth: 380, alignment: .leading)
             .padding(.top, 4)
@@ -94,7 +104,7 @@ struct VaultMacCheckPage: View {
         .padding(28)
     }
 
-    private func checkedStep(_ systemImage: String, _ title: String, _ detail: String) -> some View {
+    private func checkedStep(_ systemImage: String, _ title: String, _ detail: String, color: Color = .green) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -105,7 +115,7 @@ struct VaultMacCheckPage: View {
             }
         } icon: {
             Image(systemName: systemImage)
-                .foregroundStyle(.green)
+                .foregroundStyle(color)
         }
         .accessibilityElement(children: .combine)
     }

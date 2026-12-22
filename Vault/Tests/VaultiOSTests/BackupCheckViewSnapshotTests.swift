@@ -3,6 +3,7 @@ import PDFKit
 import SwiftUI
 import TestHelpers
 import Testing
+import VaultKeygen
 @testable import VaultFeed
 @testable import VaultiOS
 
@@ -33,6 +34,19 @@ final class BackupCheckViewSnapshotTests {
         await snapshotScenarios {
             let viewModel = BackupCheckViewModel()
             viewModel.check(encryptedVault: fixedEncryptedVault())
+            viewModel.backupDidOpen()
+            return BackupCheckView(viewModel: viewModel)
+        }
+    }
+
+    /// The backup opened, but an older version of Vault made it: the last check is a warning.
+    @Test
+    func layoutOpenedOlderEncryption() async {
+        await snapshotScenarios {
+            var encryptedVault = fixedEncryptedVault()
+            encryptedVault.keygenSignature = VaultKeyDeriver.Signature.backupSecureV1.rawValue
+            let viewModel = BackupCheckViewModel()
+            viewModel.check(encryptedVault: encryptedVault)
             viewModel.backupDidOpen()
             return BackupCheckView(viewModel: viewModel)
         }

@@ -118,7 +118,7 @@ struct BackupCheckView: View {
     private func howCheckedSection(_ checked: BackupCheckViewModel.CheckedBackup) -> some View {
         Section {
             ForEach(Array(Self.steps(for: checked).enumerated()), id: \.offset) { index, step in
-                FormRow(image: Image(systemName: step.systemImage), color: .green) {
+                FormRow(image: Image(systemName: step.systemImage), color: step.color) {
                     TextAndSubtitle(title: step.title, subtitle: step.detail)
                 }
                 .accessibilityElement(children: .combine)
@@ -144,6 +144,7 @@ struct BackupCheckView: View {
         var systemImage: String
         var title: String
         var detail: String
+        var color: Color = .green
     }
 
     private static func steps(for checked: BackupCheckViewModel.CheckedBackup) -> [Step] {
@@ -163,6 +164,18 @@ struct BackupCheckView: View {
                 title: "Fully Readable",
                 detail: "All contents decoded, none kept",
             ),
+            checked.usesLatestEncryption
+                ? Step(
+                    systemImage: "lock.fill",
+                    title: "Latest Encryption",
+                    detail: "Vault's strongest for backups",
+                )
+                : Step(
+                    systemImage: "exclamationmark.triangle.fill",
+                    title: "Older Encryption",
+                    detail: "Make a new backup to use the latest",
+                    color: .orange,
+                ),
         ]
     }
 
