@@ -58,7 +58,7 @@ struct VaultMacCheckPage: View {
                 .id(checked.id)
             Text("This Backup Opens")
                 .font(.title2.bold())
-            Text("Its password is right, and everything in it can be restored. Nothing on this Mac was changed.")
+            Text("It can be restored with this password.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
@@ -69,19 +69,18 @@ struct VaultMacCheckPage: View {
             VStack(alignment: .leading, spacing: 10) {
                 checkedStep(
                     "key.horizontal.fill",
-                    "Key made from its password",
-                    checked.keyDerivation.map { "\($0), slow on purpose, so guessing is slow too." }
-                        ?? "Slow on purpose, so guessing is slow too.",
+                    "Password-derived key",
+                    checked.keyDerivation ?? "Slow to guess by design",
                 )
                 checkedStep(
                     "checkmark.seal.fill",
-                    "Unchanged since it was made",
-                    "AES-256-GCM checked every byte against its authentication tag.",
+                    "Unmodified",
+                    "AES-256-GCM tag verified",
                 )
                 checkedStep(
                     "square.stack.3d.up.fill",
-                    "Everything in it can be restored",
-                    "It decoded in full, as a restore would. Vault kept none of it.",
+                    "Fully readable",
+                    "All contents decoded, none kept",
                 )
             }
             .frame(maxWidth: 380, alignment: .leading)
@@ -119,12 +118,10 @@ struct VaultMacCheckPage: View {
                 .accessibilityHidden(true)
             Text("Check a Backup")
                 .font(.title2.bold())
-            Text(
-                "Make sure a backup opens with its password, without restoring it. The backup is opened only to check it, then forgotten.",
-            )
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 380)
+            Text("Test a backup's password without restoring it. Nothing is added to your vault.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
             Button("Choose PDF…") { choose() }
                 .accessibilityIdentifier("backups.check.choose-pdf")
                 .controlSize(.large)

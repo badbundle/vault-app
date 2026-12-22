@@ -22,10 +22,9 @@ struct VaultExportDataBlockGeneratorTests {
         let document = try sut.makeDocument(knownPageCount: 2)
 
         #expect(document.content.map(\.debugDescription) == [
-            "TITLE: Vault Export",
-            "FIGURE: Seal C7NN-T8YG",
+            "FIGURE: Sealed Vault Export, Seal C7NN-T8YG",
             "TITLE: my desc",
-            "TITLE: Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are 1 QR codes.",
+            "TITLE: Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are 1 QR codes. Every copy of this backup has the same seal. When Vault checks or restores it, the seal it shows should match.",
             "DATA BLOCK: count:1",
         ])
     }
@@ -58,13 +57,12 @@ struct VaultExportDataBlockGeneratorTests {
         let document = try sut.makeDocument(knownPageCount: 2)
 
         #expect(document.content.map(\.debugDescription) == [
-            "TITLE: Vault Export",
-            "FIGURE: Seal C7NN-T8YG",
+            "FIGURE: Sealed Vault Export, Seal C7NN-T8YG",
             "TITLE: This is my description",
             "TITLE: It\'s very long",
             "TITLE: I think everyone is lame",
             "TITLE: nice",
-            "TITLE: Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are 1 QR codes.",
+            "TITLE: Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are 1 QR codes. Every copy of this backup has the same seal. When Vault checks or restores it, the seal it shows should match.",
             "DATA BLOCK: count:1",
         ])
     }
