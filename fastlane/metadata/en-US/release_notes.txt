@@ -1,3 +1,9 @@
-New: Check a Backup. Find out that a backup will restore, before the day you need it. In Backups, choose a PDF backup or an auto-backup, or scan a printed backup's QR codes, and type its password. Vault opens the backup and reads all of it, as a restore would, then tells you it opens. Nothing in your vault changes.
+New: Backup Seal. Every backup now has a seal, a colored badge and a short code, printed on its PDF and shown when you check or restore it, so you know it's the one you meant.
 
-- Fixed: merging a backup could take a tag off an item the backup didn't have.
+- PDF backups number every QR code, and scanning shows which ones are left.
+- Check a Backup says how a backup is protected, and warns if it uses older encryption.
+- If part of a vault is damaged, Vault opens what it can and keeps a copy of the original.
+- Buttons in forms are now clear rows with icons.
+- Fixed: auto-backup could miss some changes, such as using a counter-based code or moving an item.
+- Fixed: Vault could stay unlocked if you locked your iPhone while setting an App Lock Password.
+- Fixed: merging a backup or using a widget could show a counter-based code that was already used.

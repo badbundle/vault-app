@@ -24,7 +24,7 @@ SECURITY FEATURES
 
 BACKUPS
 - Backups, in the sidebar, saves the whole vault as an encrypted PDF once a backup password is set, and restores one from the file.
-- Backups > Check a Backup (new in 2.3) opens a backup PDF with its password to confirm it would restore. It changes nothing in the vault.
+- Backups > Check a Backup opens a backup PDF with its password to confirm it would restore. It changes nothing in the vault. Since 2.4 it also shows the backup's seal, a badge and code that match the ones printed on the PDF.
 
 AUTOFILL AND WIDGETS
 - In System Settings > General > AutoFill & Passwords, turn on Vault to fill one-time codes in Safari.
