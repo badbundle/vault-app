@@ -123,18 +123,27 @@ function skipMacUITests(): string | undefined {
 }
 
 /**
- * Apple's Enhanced Security, which the iOS and Mac apps and all their extensions must have, with these values: a hardened process with a hardened
- * heap, checked allocations that also check pointer arithmetic for overflow, read-only dyld state, and version 2 of
- * the enhanced security and platform restrictions (docs/security-model.md, G101).
+ * Apple's Enhanced Security, which the iOS and Mac apps and all their extensions must have, with these values: a
+ * hardened process with a hardened heap, checked allocations, read-only dyld state, and version 2 of the enhanced
+ * security and platform restrictions (docs/security-model.md, G101).
  */
 const enhancedSecurity: Record<string, unknown> = {
   "com.apple.security.hardened-process": true,
   "com.apple.security.hardened-process.checked-allocations": true,
-  "com.apple.security.hardened-process.checked-allocations.enforce-checked-pointer-arithmetic-overflow": true,
   "com.apple.security.hardened-process.dyld-ro": true,
   "com.apple.security.hardened-process.enhanced-security-version-string": "2",
   "com.apple.security.hardened-process.hardened-heap": true,
   "com.apple.security.hardened-process.platform-restrictions-string": "2",
+};
+
+/**
+ * Enhanced Security on iOS, where checked allocations also check pointer arithmetic for overflow. That needs the
+ * `arm64e.x1` slice, which macOS doesn't have, so no Mac bundle may have the entitlement: it would do nothing, and App
+ * Store Connect warns about it (ITMS-91292, VAULT-164).
+ */
+const iosEnhancedSecurity: Record<string, unknown> = {
+  ...enhancedSecurity,
+  "com.apple.security.hardened-process.checked-allocations.enforce-checked-pointer-arithmetic-overflow": true,
 };
 
 /**
@@ -320,7 +329,7 @@ const iosAppEntitlements = [
   "com.apple.developer.authentication-services.autofill-credential-provider",
   "com.apple.developer.default-data-protection",
   "com.apple.security.application-groups",
-  ...Object.keys(enhancedSecurity),
+  ...Object.keys(iosEnhancedSecurity),
   "keychain-access-groups",
 ];
 
@@ -329,7 +338,7 @@ const iosAutofillEntitlements = [
   "application-identifier",
   "com.apple.developer.authentication-services.autofill-credential-provider",
   "com.apple.security.application-groups",
-  ...Object.keys(enhancedSecurity),
+  ...Object.keys(iosEnhancedSecurity),
   "keychain-access-groups",
 ];
 
@@ -341,7 +350,7 @@ const iosAutofillEntitlements = [
 const iosWidgetsEntitlements = [
   "application-identifier",
   "com.apple.security.application-groups",
-  ...Object.keys(enhancedSecurity),
+  ...Object.keys(iosEnhancedSecurity),
 ];
 
 /**
@@ -375,7 +384,7 @@ async function checkIOSAppEntitlements(ctx: Context, derivedData: string, destin
     "VaultApp.app",
     iosAppEntitlements,
     ["442P244AFS.com.badbundle.vault", sharedKeychainGroup],
-    enhancedSecurity,
+    iosEnhancedSecurity,
   );
   await checkSimulatorEntitlements(
     ctx,
@@ -383,7 +392,7 @@ async function checkIOSAppEntitlements(ctx: Context, derivedData: string, destin
     "VaultAppAutofill.appex",
     iosAutofillEntitlements,
     ["442P244AFS.com.badbundle.vault.VaultAutofill", sharedKeychainGroup],
-    enhancedSecurity,
+    iosEnhancedSecurity,
   );
   await checkSimulatorEntitlements(
     ctx,
@@ -391,7 +400,7 @@ async function checkIOSAppEntitlements(ctx: Context, derivedData: string, destin
     "VaultWidgetsExtension.appex",
     iosWidgetsEntitlements,
     undefined,
-    enhancedSecurity,
+    iosEnhancedSecurity,
   );
 }
 
