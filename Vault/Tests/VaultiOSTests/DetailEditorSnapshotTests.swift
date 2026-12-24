@@ -70,7 +70,9 @@ struct DetailEditorSnapshotTests {
         viewModel.startEditing()
         viewModel.showEditorStep(.details)
 
-        snapshotScenarios(view: makeCodeView(viewModel: viewModel), dynamicTypeSizes: [.medium])
+        // Steps opened from the overview are pushed.
+        let view = NavigationStack { makeCodeView(viewModel: viewModel) }
+        snapshotScenarios(view: view, dynamicTypeSizes: [.medium])
     }
 
     // MARK: - Note

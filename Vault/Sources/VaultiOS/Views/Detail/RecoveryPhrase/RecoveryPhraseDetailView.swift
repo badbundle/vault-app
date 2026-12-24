@@ -14,7 +14,6 @@ struct RecoveryPhraseDetailView: View {
 
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.isSceneCaptured) private var isSceneCaptured
     @State private var currentError: (any Error)?
     @State private var isShowingDeleteConfirmation = false
     @State private var isSeedPassphraseRevealed = false
@@ -70,7 +69,7 @@ struct RecoveryPhraseDetailView: View {
             presentationMode: presentationMode,
             editorKind: .recoveryPhrase,
             editorIdentity: identity,
-            hiddenNotice: isContentHidden ? hiddenNotice : nil,
+            hiddenNotice: hiddenNotice,
         ) {
             if viewModel.editingModel.detail.contents.isNotBlank {
                 // Encrypted with the words, so it's as private as they are.
@@ -88,7 +87,6 @@ struct RecoveryPhraseDetailView: View {
         } editorStep: { step in
             editorStep(step)
         }
-        .animation(.snappy, value: isContentHidden)
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .background {
                 isSeedPassphraseRevealed = false
@@ -105,10 +103,6 @@ struct RecoveryPhraseDetailView: View {
 
     /// The words are sensitive enough that they shouldn't be visible in the app switcher, a screen recording or a
     /// mirrored screen.
-    private var isContentHidden: Bool {
-        scenePhase != .active || isSceneCaptured
-    }
-
     private var hiddenNotice: VaultItemHiddenNotice {
         .init(
             title: "Hidden",

@@ -13,8 +13,11 @@ struct DetailEditorOverview: View {
     var steps: [DetailEditorStep]
     var summary: (DetailEditorStep) -> String
     var open: (DetailEditorStep) -> Void
-    /// Shows the delete button, which calls this.
-    var delete: (() -> Void)?
+    /// The wording of the question asked before deleting.
+    var strings: any DetailViewModelStrings
+    @Binding var isShowingDeleteConfirmation: Bool
+    /// Shows the delete button, which calls this once the user has confirmed.
+    var delete: (() async -> Void)?
 
     var body: some View {
         DetailItemBadgeSection(identity: identity, footer: "Choose what to change.")
@@ -31,13 +34,14 @@ struct DetailEditorOverview: View {
                     )
                     .padding(.vertical, 6)
                 }
+                .accessibilityIdentifier("detail.editor.step.\(step)")
             }
         }
 
         if let delete {
             Section {
                 Button(role: .destructive) {
-                    delete()
+                    isShowingDeleteConfirmation = true
                 } label: {
                     OptionCardLabel(
                         title: localized(key: "action.delete.title"),
@@ -46,6 +50,20 @@ struct DetailEditorOverview: View {
                         color: .red,
                     )
                     .padding(.vertical, 6)
+                }
+                .accessibilityIdentifier("detail.editor.delete")
+                // On the row, which the question then points to.
+                .confirmationDialog(
+                    strings.deleteConfirmTitle,
+                    isPresented: $isShowingDeleteConfirmation,
+                    titleVisibility: .visible,
+                ) {
+                    Button(strings.deleteItemTitle, role: .destructive) {
+                        Task { await delete() }
+                    }
+                    .accessibilityIdentifier("detail.editor.delete.confirm")
+                } message: {
+                    Text(strings.deleteConfirmSubtitle)
                 }
             }
         }

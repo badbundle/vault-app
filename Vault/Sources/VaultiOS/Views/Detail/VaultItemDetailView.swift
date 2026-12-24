@@ -1,19 +1,16 @@
 import Foundation
 import SwiftUI
-import VaultAppIcon
 import VaultFeed
-
-/// Why an item's contents are hidden right now.
-struct VaultItemHiddenNotice {
-    var title: String
-    var subtitle: String
-}
 
 /// The basis of a detail view with some of the editing state already bound to buttons etc.
 ///
-/// Shows the item's badge with `contents` beneath it as cards, and while editing, its editor with a step from
-/// `editorStep` at a time. The editor's overview starts with the same badge, so Edit and Done change the cards under
-/// it rather than the whole page.
+/// Shows the item's badge with `contents` beneath it as cards. Edit opens the item's editor in a sheet over the page,
+/// with an overview of what can be changed, which pushes a step from `editorStep` at a time. Cancel or Save closes the
+/// sheet, back to the page.
+///
+/// If the item is already being edited when this is made, there's no page to go back to, so the editor is shown in the
+/// page's place: a new item walks through the editor's steps, and an item opened from the feed to be edited gets the
+/// overview, and closes once it's saved or cancelled.
 ///
 /// A locked item shows no badge until it's unlocked: the lock stands in for the item, and says no more about it than
 /// its tile in the feed does (a note's tile can hide its title).
@@ -26,20 +23,40 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
     var presentationMode: Binding<PresentationMode>?
     var editorKind: DetailEditorItemKind
     var editorIdentity: DetailEditorItemIdentity
-    /// Covers everything, the editor included, with a notice that the item is hidden.
+    /// Covers the page and the editor with a notice that the item is hidden, while Vault isn't in the foreground or the
+    /// screen is being recorded or shared.
     var hiddenNotice: VaultItemHiddenNotice?
-    @ViewBuilder var contents: () -> ContentsView
-    @ViewBuilder var editorStep: (DetailEditorStep) -> EditorStepView
+    var contents: () -> ContentsView
+    var editorStep: (DetailEditorStep) -> EditorStepView
 
-    @Environment(DeviceAuthenticationService.self) private var authenticationService: DeviceAuthenticationService
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Whether the editor is shown in place of the page, as the item was being edited from the start.
+    @State private var isEditorOnly: Bool
     @State private var isError = false
-    /// What the vault door in the locked section is doing. `.lock` plays when a
-    /// save has just locked the item; `.unlock` once the user has authenticated,
-    /// with the contents taking over as the bolts release.
-    @State private var lockTransition: VaultLockTransition?
-    @State private var lockClickCount = 0
+
+    init(
+        viewModel: ChildViewModel,
+        currentError: Binding<(any Error)?>,
+        isShowingDeleteConfirmation: Binding<Bool>,
+        navigationPath: Binding<NavigationPath>,
+        presentationMode: Binding<PresentationMode>?,
+        editorKind: DetailEditorItemKind,
+        editorIdentity: DetailEditorItemIdentity,
+        hiddenNotice: VaultItemHiddenNotice? = nil,
+        @ViewBuilder contents: @escaping () -> ContentsView,
+        @ViewBuilder editorStep: @escaping (DetailEditorStep) -> EditorStepView,
+    ) {
+        self.viewModel = viewModel
+        _currentError = currentError
+        _isShowingDeleteConfirmation = isShowingDeleteConfirmation
+        _navigationPath = navigationPath
+        self.presentationMode = presentationMode
+        self.editorKind = editorKind
+        self.editorIdentity = editorIdentity
+        self.hiddenNotice = hiddenNotice
+        self.contents = contents
+        self.editorStep = editorStep
+        _isEditorOnly = State(initialValue: viewModel.isInEditMode)
+    }
 
     private func dismiss() {
         presentationMode?.wrappedValue.dismiss()
@@ -47,41 +64,17 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
 
     var body: some View {
         Group {
-            if viewModel.isLocked {
-                Form {
-                    lockedSection
+            if isEditorOnly {
+                if viewModel.isInitialCreation {
+                    newItemEditor
+                } else {
+                    existingItemEditor
                 }
-            } else if let hiddenNotice {
-                Form {
-                    hiddenSection(hiddenNotice)
-                }
-            } else if viewModel.isInEditMode {
-                DetailEditorView(
-                    viewModel: viewModel,
-                    kind: editorKind,
-                    identity: editorIdentity,
-                    delete: viewModel.shouldShowDeleteButton ? { isShowingDeleteConfirmation = true } : nil,
-                    stepContent: editorStep,
-                )
             } else {
-                Form {
-                    DetailItemBadgeSection(identity: editorIdentity)
-                    contents()
-                }
+                page
             }
         }
-        .navigationTitle(viewModel.strings.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .interactiveDismissDisabled(viewModel.editingModel.isDirty)
-        .animation(.snappy, value: viewModel.isInEditMode)
-        .sensoryFeedback(.impact(weight: .heavy), trigger: lockClickCount)
-        .onChange(of: viewModel.isLocked) { wasLocked, isLocked in
-            // Locked by a save: show the door being shut, so the lock is seen to
-            // work. Also clears any unlock that played before this re-lock.
-            if isLocked, !wasLocked {
-                lockTransition = reduceMotion ? nil : .lock
-            }
-        }
+        .modifier(ErrorAlert(error: currentError, isPresented: $isError, isEnabled: !isEditorSheetPresented))
         .onReceive(viewModel.isFinishedPublisher()) {
             dismiss()
         }
@@ -89,194 +82,98 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
             currentError = error
             isError = true
         }
-        .confirmationDialog(
-            viewModel.strings.deleteConfirmTitle,
-            isPresented: $isShowingDeleteConfirmation,
-            titleVisibility: .visible,
-        ) {
-            Button(viewModel.strings.deleteItemTitle, role: .destructive) {
-                Task { await viewModel.delete() }
+        .onChange(of: viewModel.isInEditMode) { _, isInEditMode in
+            // Saved or cancelled, with no page to go back to. A new item says it's finished itself.
+            if isEditorOnly, !isInEditMode, !viewModel.isInitialCreation {
+                dismiss()
             }
-        } message: {
-            Text(viewModel.strings.deleteConfirmSubtitle)
         }
-        .alert(localized(key: "action.error.title"), isPresented: $isError, presenting: currentError) { _ in
-            Button(localized(key: "action.error.confirm.title"), role: .cancel) {}
-        } message: { error in
-            Text(error.localizedDescription)
+    }
+
+    // MARK: - Page
+
+    private var page: some View {
+        VaultItemCover(viewModel: viewModel, hiddenNotice: hiddenNotice, showsLocking: true) {
+            Form {
+                DetailItemBadgeSection(identity: editorIdentity)
+                contents()
+            }
         }
+        .navigationTitle(viewModel.strings.title)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if viewModel.isLocked {
                 cancelImmediatelyItem
-            } else if isShowingOpenedEditorStep {
-                // A step opened from the editor's overview: back to the overview, which has Cancel and Done.
-                backToEditorOverviewItem
-                if viewModel.editingModel.isDirty {
-                    saveDirtyChangesItem
-                }
             } else {
-                // Only if this view is the root of the navigation stack should we show these actions.
+                // Only if this view is the root of the navigation stack should we show this action.
                 // If it isn't, it implies going back to the original context is more likely the correct
                 // action to take.
                 if navigationPath.isEmpty {
-                    if viewModel.isInitialCreation {
-                        cancelCreationItem
-                    } else {
-                        if viewModel.editingModel.isDirty {
-                            cancelEditsItem
-                        } else if !viewModel.isInEditMode {
-                            startEditingItem
-                        }
-                    }
+                    startEditingItem
                 }
-
-                if viewModel.editingModel.isDirty {
-                    saveDirtyChangesItem
-                } else {
-                    // Don't show the "done" item during initial creation if not dirty
-                    // The only option should be to cancel.
-                    if !viewModel.isInitialCreation {
-                        doneItem
-                    }
-                }
+                doneItem
             }
+        }
+        .sheet(isPresented: editorSheetBinding) {
+            NavigationStack {
+                existingItemEditor
+            }
+            .modifier(ErrorAlert(error: currentError, isPresented: $isError, isEnabled: isEditorSheetPresented))
+            .keepsToOnePageOfTheCrease()
         }
     }
 
-    private var isShowingOpenedEditorStep: Bool {
-        viewModel.isInEditMode && viewModel.editorFlow.style == .overview && !viewModel.editorFlow.isShowingOverview
+    private var isEditorSheetPresented: Bool {
+        !isEditorOnly && viewModel.isInEditMode
     }
 
-    private func hiddenSection(_ notice: VaultItemHiddenNotice) -> some View {
-        Section {
-            PlaceholderView(systemIcon: "eye.slash", title: notice.title, subtitle: notice.subtitle)
-                .padding()
-                .containerRelativeFrame(.horizontal)
-        }
-    }
-
-    @ViewBuilder
-    private var lockedSection: some View {
-        if authenticationService.canAuthenticate {
-            Section {
-                PlaceholderView(title: "Item Locked", subtitle: "Unlock this item to view its contents.") {
-                    lockGlyph
-                }
-                .padding()
-                .containerRelativeFrame(.horizontal)
-            }
-
-            Section {
-                FormActionRow("Unlock", systemImage: "lock.open.fill") {
-                    try await authenticationService.validateAuthentication(reason: "Unlock item")
-                    if reduceMotion {
-                        viewModel.isLocked = false
-                    } else {
-                        lockTransition = .unlock
-                    }
-                }
-                .disabled(lockTransition != nil)
-            }
-        } else if !viewModel.allowsUnlockWithoutDeviceAuthentication {
-            // Without device authentication there's no way to unlock this item. It's still there, and can be
-            // viewed again once a passcode is set up.
-            Section {
-                DetailPageCardLabel(
-                    title: "Passcode Required",
-                    subtitle: "Set up a passcode on this device to view this item.",
-                    systemImage: "lock.trianglebadge.exclamationmark.fill",
-                    tint: .red,
-                )
-            }
-        } else {
-            Section {
-                DetailPageCardLabel(
-                    title: "No Authentication",
-                    subtitle: "This item is not protected due to no authentication being available. Add a passcode to your device to protect this item.",
-                    systemImage: "lock.trianglebadge.exclamationmark.fill",
-                    tint: .red,
-                )
-            }
-
-            Section {
-                FormActionRow("Dismiss", systemImage: "xmark", actionOptions: []) {
-                    viewModel.isLocked = false
-                }
-            }
-        }
-    }
-
-    /// The padlock of the locked section is the vault door from the app icon. At
-    /// rest it sits shut. When a save has just locked the item the door swings
-    /// shut and the wheel spins to seat; when the user authenticates the wheel
-    /// spins the other way and the contents come in on the click (at this size
-    /// the door swinging open afterwards would only be a wait).
-    @ViewBuilder
-    private var lockGlyph: some View {
-        let appearance: VaultAppIconAppearance = colorScheme == .dark ? .dark : .light
-        Group {
-            switch lockTransition {
-            case .lock:
-                VaultLockAnimationView(
-                    transition: .lock,
-                    appearance: appearance,
-                    metrics: .compact,
-                    onClick: { lockClickCount += 1 },
-                    onFinished: { lockTransition = nil },
-                )
-            case .unlock:
-                VaultLockAnimationView(
-                    transition: .unlock,
-                    appearance: appearance,
-                    metrics: .compact,
-                    onClick: {
-                        lockClickCount += 1
-                        withAnimation(.snappy) {
-                            viewModel.isLocked = false
-                        }
-                    },
-                )
-            case .decrypt, .decryptionFailed, nil:
-                // Decrypting belongs to `EncryptedItemDetailView`: here the door only locks and unlocks.
-                VaultLockGlyphView(appearance: appearance, metrics: .compact)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var cancelCreationItem: some ToolbarContent {
-        // This button always dismisses immediately (without saving) if it's the initial creation.
-        // (Dirty or not!)
-        ToolbarItem(placement: .cancellationAction) {
-            Button {
-                dismiss()
-            } label: {
-                Text(viewModel.strings.cancelEditsTitle)
-                    .tint(.red)
-            }
-        }
-    }
-
-    private var cancelEditsItem: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button {
+    /// Swiping the sheet away, which is only possible with nothing changed, stops editing as Cancel does.
+    private var editorSheetBinding: Binding<Bool> {
+        Binding {
+            isEditorSheetPresented
+        } set: { isPresented in
+            // Once editing has stopped, `done` would close the page too.
+            if !isPresented, viewModel.isInEditMode {
                 viewModel.done()
-            } label: {
-                Text(viewModel.strings.cancelEditsTitle)
-                    .tint(.red)
             }
         }
     }
 
-    private var backToEditorOverviewItem: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button {
-                viewModel.goBackInEditor()
-            } label: {
-                Label("Back", systemImage: "chevron.left")
+    // MARK: - Editor
+
+    private var existingItemEditor: some View {
+        DetailEditorOverviewPage(
+            viewModel: viewModel,
+            kind: editorKind,
+            identity: editorIdentity,
+            hiddenNotice: hiddenNotice,
+            isShowingDeleteConfirmation: $isShowingDeleteConfirmation,
+            stepContent: editorStep,
+        )
+    }
+
+    private var newItemEditor: some View {
+        VaultItemCover(viewModel: viewModel, hiddenNotice: hiddenNotice) {
+            DetailEditorView(viewModel: viewModel, kind: editorKind, stepContent: editorStep)
+        }
+        .navigationTitle(viewModel.strings.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .interactiveDismissDisabled(viewModel.editingModel.isDirty)
+        .toolbar {
+            if viewModel.isLocked {
+                cancelImmediatelyItem
+            } else {
+                if navigationPath.isEmpty {
+                    cancelImmediatelyItem
+                }
+                if viewModel.editingModel.isDirty {
+                    DetailEditorSaveItem(viewModel: viewModel)
+                }
             }
         }
     }
+
+    // MARK: - Toolbar
 
     private var startEditingItem: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
@@ -286,20 +183,7 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
                 Text(viewModel.strings.startEditingTitle)
                     .tint(.accentColor)
             }
-        }
-    }
-
-    private var saveDirtyChangesItem: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            AsyncButton {
-                await viewModel.saveChanges()
-            } label: {
-                Text(viewModel.strings.saveEditsTitle)
-                    .tint(.accentColor)
-            } loading: {
-                ProgressView()
-            }
-            .disabled(!viewModel.editingModel.isValid)
+            .accessibilityIdentifier("detail.edit")
         }
     }
 
@@ -315,15 +199,38 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
         }
     }
 
+    /// Closes the item without saving, whatever the view model's state.
     private var cancelImmediatelyItem: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button {
-                // Bypass view model state and just dismiss the view right now.
                 dismiss()
             } label: {
                 Text(viewModel.strings.cancelEditsTitle)
                     .tint(.red)
             }
         }
+    }
+}
+
+/// Says that saving or deleting the item failed.
+///
+/// The page and the editor's sheet each have one, and only the one on top is enabled: the page can't show an alert
+/// while the sheet covers it.
+private struct ErrorAlert: ViewModifier {
+    var error: (any Error)?
+    @Binding var isPresented: Bool
+    var isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                localized(key: "action.error.title"),
+                isPresented: Binding { isPresented && isEnabled } set: { isPresented = $0 },
+                presenting: error,
+            ) { _ in
+                Button(localized(key: "action.error.confirm.title"), role: .cancel) {}
+            } message: { error in
+                Text(error.localizedDescription)
+            }
     }
 }

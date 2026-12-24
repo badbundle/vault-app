@@ -15,7 +15,6 @@ struct PrivateKeyDetailView: View {
 
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.isSceneCaptured) private var isSceneCaptured
     @State private var currentError: (any Error)?
     @State private var isShowingDeleteConfirmation = false
 
@@ -67,7 +66,7 @@ struct PrivateKeyDetailView: View {
             presentationMode: presentationMode,
             editorKind: .privateKey,
             editorIdentity: identity,
-            hiddenNotice: isContentHidden ? hiddenNotice : nil,
+            hiddenNotice: hiddenNotice,
         ) {
             if viewModel.editingModel.detail.contents.isNotBlank {
                 // Encrypted with the key, so it's as private as the key is.
@@ -82,7 +81,6 @@ struct PrivateKeyDetailView: View {
         } editorStep: { step in
             editorStep(step)
         }
-        .animation(.snappy, value: isContentHidden)
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .background {
                 viewModel.lock()
@@ -97,10 +95,6 @@ struct PrivateKeyDetailView: View {
 
     /// The key is sensitive enough that it shouldn't be visible in the app switcher, a screen recording or a mirrored
     /// screen.
-    private var isContentHidden: Bool {
-        scenePhase != .active || isSceneCaptured
-    }
-
     private var hiddenNotice: VaultItemHiddenNotice {
         .init(
             title: "Hidden",

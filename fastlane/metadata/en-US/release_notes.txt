@@ -4,6 +4,7 @@ New: Backup Seal. Every backup now has a seal, a colored badge and a short code,
 - Check a Backup says how a backup is protected, and warns if it uses older encryption.
 - If part of a vault is damaged, Vault opens what it can and keeps a copy of the original.
 - Buttons in forms are now clear rows with icons.
+- Editing an item now opens in its own sheet, with smoother animations.
 - Fixed: auto-backup could miss some changes, such as using a counter-based code or moving an item.
 - Fixed: Vault could stay unlocked if you locked your iPhone while setting an App Lock Password.
 - Fixed: merging a backup or using a widget could show a counter-based code that was already used.
