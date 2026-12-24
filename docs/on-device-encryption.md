@@ -772,7 +772,7 @@ neither. A new password that happens to open another slot is accepted silently (
 **Turning the password off** checks the current one. It then:
 
 1. Makes a new device key `D`, replacing any there was.
-2. Journals `turningOff`.
+2. Journals `turningOff`, with a SHA-256 digest of the file's header as the slots authenticate it.
 3. Rekeys the open vault's slot to `D`, and gives the file the `deviceKey` mode's protection. The vault's keyrings
    move to the keychain (VAULT-127): stored there first, then taken out of the payload in the rekey's own write, so
    they're never only in a file `D` opens. See [Each vault's keyrings](#each-vaults-keyrings-vault-127).
@@ -818,6 +818,11 @@ unlock does, where it can: the stamp is readable only while the device is unlock
   - **`D` is deleted whenever the mode is `encrypted(password)`**, once it's been shown to open nothing: after
     settling, and at every launch if one is left over, from a turn off that failed or a deletion that did. If the
     file can't be read, it waits.
+  - **A damaged header keeps `D`** (VAULT-172). The slots authenticate the header, so with its salt or Argon2id
+    parameters damaged, `D` opens nothing even when it wraps the vault. If `D` opens nothing and the header doesn't
+    match the digest in the journal, nothing is settled: the journal and `D` stay, launch shows the failure screen,
+    and unlocking with a password is refused before anything is counted. The digest is cleared once the mode settles.
+    Before `turningOn` is journaled, `D` has to open a slot, so a header damaged already is never journaled as right.
   - **`D` missing in `encrypted(deviceKey)`** shows the failure screen, saying how to get the key back (see
     [Residual limits](#residual-limits)).
 - **Locking waits for a rekey.** It runs as a call underway on the store session, so locking waits for it to finish

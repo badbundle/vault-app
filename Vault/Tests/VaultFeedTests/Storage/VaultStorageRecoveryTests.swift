@@ -610,6 +610,33 @@ extension VaultStorageRecoveryTests {
         #expect(sut.deviceKeyStore.key == nil)
     }
 
+    /// A journal an earlier version wrote has no header digest: a change it was stopped in still settles after the
+    /// update.
+    @Test(arguments: [VaultStorageState.Transition.turningOff, .turningOn])
+    func recover_whileTurningThePasswordOffOrOn_journaledByAnEarlierVersion_settles(
+        transition: VaultStorageState.Transition,
+    ) throws {
+        let deviceKey = SymmetricKey(size: .bits256)
+        let wrapped = try TurningHarness(
+            slotKey: .device(deviceKey),
+            deviceKey: deviceKey,
+            transition: transition,
+            journalsTheHeader: false,
+        )
+        let notWrapped = try TurningHarness(
+            slotKey: .password(derivedKey: SymmetricKey(size: .bits256)),
+            deviceKey: deviceKey,
+            transition: transition,
+            journalsTheHeader: false,
+        )
+
+        #expect(try wrapped.recovery.recoverAtLaunch() == .deviceKey)
+        #expect(try notWrapped.recovery.recoverAtLaunch() == .password)
+
+        #expect(wrapped.deviceKeyStore.key != nil)
+        #expect(notWrapped.deviceKeyStore.key == nil)
+    }
+
     /// A header damaged only in fields with one right value is put back as recovery reads the file, so a turn off or
     /// on settles from what the device key opens, as with the header intact: the device key form if it opens a
     /// slot, keeping the key, or the password form if it opens nothing, removing the key (R2, E3).
@@ -750,11 +777,13 @@ extension VaultStorageRecoveryTests {
 
         /// - Parameter mode: The mode the state records. By default, the one the change started from, or with no
         ///   change, `deviceKey` if there's a device key.
+        /// - Parameter journalsTheHeader: `false` for a journal an earlier version wrote, with no header digest.
         init(
             slotKey: VaultSlotRootKey,
             deviceKey: SymmetricKey?,
             transition: VaultStorageState.Transition?,
             mode: VaultStorageState.Mode? = nil,
+            journalsTheHeader: Bool = true,
         ) throws {
             deviceKeyStore = InMemoryDeviceKeyStore(key: deviceKey)
             var contents = try VaultSlotFile(kdfParameters: EncryptedVaultFixture.kdfParameters)
@@ -772,7 +801,11 @@ extension VaultStorageRecoveryTests {
             try fileSystem.createFile(at: encryptedFileURL, contents: contents.bytes, protection: protection)
             let mode: VaultStorageState.Mode = mode
                 ?? (transition == .turningOn || (transition == nil && deviceKey != nil) ? .deviceKey : .password)
-            try stateFile.write(VaultStorageState(mode: mode, transition: transition, unlockDeadline: .seconds(1)))
+            var state = VaultStorageState(mode: mode, transition: transition, unlockDeadline: .seconds(1))
+            if state.isTurningThePasswordOffOrOn, journalsTheHeader {
+                state.headerDigest = contents.header.authenticatedDigest
+            }
+            try stateFile.write(state)
         }
 
         var encryptedFileURL: URL {

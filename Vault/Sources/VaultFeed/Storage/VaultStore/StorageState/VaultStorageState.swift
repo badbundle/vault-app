@@ -53,6 +53,10 @@ public struct VaultStorageState: Codable, Equatable, Sendable {
     /// How long every unlock attempt takes on this device, whatever its outcome (`VaultUnlockService`). Set by
     /// calibration when the encrypted vault is created, and only ever raised.
     public var unlockDeadline: Duration?
+    /// While the password is being turned off or back on, the encrypted file's `Header.authenticatedDigest` as it was
+    /// when that was journaled. If the device key opens nothing and the header no longer matches, the file is damaged,
+    /// and nothing is known about the key. `nil` otherwise, and in a journal an earlier version wrote.
+    var headerDigest: Data?
 
     public init(mode: Mode, transition: Transition? = nil, unlockDeadline: Duration? = nil) {
         self.mode = mode

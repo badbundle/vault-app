@@ -434,8 +434,12 @@ extension VaultUnlockService {
         guard let contents = try await file.open() else { throw VaultUnlockError.noEncryptedVault }
         // A turn off or on that couldn't record how it ended. If the device key opens no slot, the vault is in the
         // password form, whatever the state says, so the attempt goes ahead: a full disk mustn't stop the password
-        // unlocking once it's back on. If it opens one, a right password could look wrong, so it's refused.
-        if state.isTurningThePasswordOffOrOn, try deviceKeyOpensASlot(of: contents) {
+        // unlocking once it's back on. If it opens one, a right password could look wrong, so it's refused. So is it
+        // if the header is damaged: then no key opens anything, and every password would count as wrong.
+        if state.isTurningThePasswordOffOrOn, try deviceKeyMayOpenASlot(
+            of: contents,
+            journaledHeaderDigest: state.headerDigest,
+        ) {
             throw VaultUnlockError.passwordChangeUnsettled
         }
         let reachesEraseThreshold: Bool
@@ -472,10 +476,13 @@ extension VaultUnlockService {
         return .finished(attempt)
     }
 
-    /// Whether the device key opens any slot of the file. Only while a turn off or on is unsettled: it doesn't depend
-    /// on the password.
-    private func deviceKeyOpensASlot(of contents: VaultSlotFile) throws -> Bool {
+    /// Whether the device key opens any slot of the file, or can't be shown not to, because the header isn't the one
+    /// journaled. Only while a turn off or on is unsettled: it doesn't depend on the password.
+    private func deviceKeyMayOpenASlot(of contents: VaultSlotFile, journaledHeaderDigest: Data?) throws -> Bool {
         guard let key = try deviceKeyStore.deviceKey() else { return false }
+        if let journaledHeaderDigest, journaledHeaderDigest != contents.header.authenticatedDigest {
+            return true
+        }
         return VaultSlotFile.slotIndices.contains { (try? contents.openSlot($0, with: .device(key))) != nil }
     }
 

@@ -1241,11 +1241,9 @@ extension VaultPasswordChangeServiceTests {
 
         #expect(try await sut.service.turnOffPassword(current: "real") == .changed)
 
-        #expect(try sut.stateOnDisk() == VaultStorageState(
-            mode: .password,
-            transition: .turningOff,
-            unlockDeadline: Self.deadline,
-        ))
+        var journaled = VaultStorageState(mode: .password, transition: .turningOff, unlockDeadline: Self.deadline)
+        journaled.headerDigest = try sut.contents().header.authenticatedDigest
+        #expect(try sut.stateOnDisk() == journaled)
         await sut.unlockService.lock()
         sut.log.modify { $0.removeAll() }
         await #expect(throws: VaultUnlockError.passwordChangeUnsettled) {
@@ -1279,6 +1277,69 @@ extension VaultPasswordChangeServiceTests {
         #expect(try await sut.service.settleInterruptedChange() == .password)
         #expect(try sut.stateOnDisk() == VaultStorageState(mode: .password, unlockDeadline: Self.deadline))
         #expect(sut.deviceKeyStore.key == nil)
+    }
+
+    /// Turning the password off or on stopped once it was journaled, on either side of the rekey, and then what the
+    /// key is derived from was damaged in the header (E4). The device key opens nothing then, even if it's the right
+    /// one, so it's kept, the journal stays, and no password is counted as wrong. Once the file is good again, the
+    /// next launch settles it as usual (R4).
+    @Test(arguments: [Operation.turnOff, .turnOn], [
+        SlotFileRegion.salt, .argon2Memory, .argon2Passes, .argon2Lanes,
+    ])
+    func operation_stoppedThenHeaderDamaged_keepsTheDeviceKeyUntilTheFileIsGoodAgain(
+        operation: Operation,
+        region: SlotFileRegion,
+    ) async throws {
+        let rename = try await Self.stepNumber(of: "rename temp to vault-slots.v1", in: operation)
+        for step in [rename, rename + 1] {
+            let context = Comment(rawValue: "crash at step \(step)")
+            let sut = try await makeSUT(mode: operation.startMode)
+            let before = try sut.contents()
+            sut.fileSystem.inject(.crash(atStep: step))
+            _ = try? await operation.run(on: sut)
+            sut.fileSystem.inject(nil)
+            let intact = try sut.contents()
+            let key = try #require(sut.deviceKeyStore.key, context)
+            let journaled = try sut.stateOnDisk()
+            #expect(journaled.isTurningThePasswordOffOrOn, context)
+            let url = sut.directory.appending(path: EncryptedVaultFile.fileName)
+            sut.base.damage(url, region.flipped(in: intact))
+            await sut.unlockService.lock()
+            sut.log.modify { $0.removeAll() }
+
+            #expect(throws: (any Error).self, context) { try sut.relaunch() }
+            await #expect(throws: (any Error).self, context) {
+                try await sut.unlockService.unlock(password: "real")
+            }
+
+            #expect(sut.log.value.isEmpty, context)
+            #expect(sut.deviceKeyStore.key == key, context)
+            #expect(try sut.stateOnDisk() == journaled, context)
+
+            sut.base.damage(url, region.flipped(in: intact))
+            #expect(try sut.contents().bytes == intact.bytes, context)
+            try await expectRecoveredAtLaunch(sut, after: operation, before: before, context: context.rawValue)
+        }
+    }
+
+    /// The header is damaged while the vault is open, before the password is turned back on. Nothing is journaled, so
+    /// settling can't take the damaged header for the right one and delete the only key to the vault.
+    @Test
+    func turnOnPassword_headerDamagedSinceTheVaultOpened_keepsTheDeviceKey() async throws {
+        let sut = try await makeSUT(mode: .deviceKey)
+        let key = try #require(sut.deviceKeyStore.key)
+        let before = try sut.stateOnDisk()
+        try sut.base.damage(
+            sut.directory.appending(path: EncryptedVaultFile.fileName),
+            SlotFileRegion.salt.flipped(in: sut.contents()),
+        )
+
+        await #expect(throws: EncryptedVaultStoreError.slotLost) {
+            try await sut.service.turnOnPassword("new")
+        }
+
+        #expect(sut.deviceKeyStore.key == key)
+        #expect(try sut.stateOnDisk() == before)
     }
 
     /// The next change settles one that couldn't save its mode before it starts, so the vault isn't stuck until the

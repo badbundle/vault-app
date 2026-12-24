@@ -25,7 +25,9 @@ import Foundation
 ///   failure screen says how to restore it, and offers to erase and start again only once the user confirms.
 /// - **Turning the password off, or back on** (`VaultPasswordChangeService`): it tries the device key on every slot.
 ///   If one opens, the vault's key is wrapped with the device key, so the password is off; if none does, it's on.
-///   Either way the vault is intact: the rekey is a single rename. While the app runs, the change service and the
+///   Either way the vault is intact: the rekey is a single rename. If none does and the file's header isn't the one
+///   journaled, the file is damaged and can't say, so it changes nothing and keeps the key. While the app runs, the
+/// change service and the
 ///   unlock path settle one the same way (`settleTurningThePasswordOffOrOn()`).
 ///
 /// Every change to the state is made holding `vault-slots.lock`, so none is lost to an extension raising the unlock
@@ -53,6 +55,10 @@ public struct VaultStorageRecovery: Sendable {
         /// The encrypted file can't be read until the device is unlocked, so a turn off or on the app was stopped in
         /// the middle of can't be settled yet. Nothing changed.
         case fileUnreadableWhileLocked
+        /// A turn off or on was stopped in the middle, the device key opens nothing, and the encrypted file's header
+        /// isn't the one journaled. The header is damaged, so the key may still be the one that opens the vault.
+        /// Nothing changed.
+        case headerDamagedWhileTurning
         /// The state says the vault is encrypted, but neither the encrypted file nor the plain store is there, and
         /// nothing shows an erase was meant: no journal, and fewer wrong attempts than the erase threshold. Nothing
         /// was changed or deleted. Only the user can decide to erase and start again.
@@ -236,27 +242,31 @@ public struct VaultStorageRecovery: Sendable {
 
     /// Settles a turn off or on in `state`, from what the device key opens. Run it holding `vault-slots.lock`, so no
     /// rekey changes the file meanwhile. If the file can't be read while the device is locked, `state` is left as it
-    /// was.
+    /// was. If the header is damaged so the device key can't be tried, it throws `Failure.headerDamagedWhileTurning`.
     ///
     /// Settling leaves the system surfaces to catch up with the mode it lands in, which the app does straight after,
     /// or at its next launch if it's stopped first: filling QuickType again from the vault once the password is off
     /// (`finishSyncingSystemSurfaces(_:)`), or emptying it once it's on (`finishClearingSystemSurfaces(_:)`).
     private func settleTurning(_ state: inout VaultStorageState) throws -> DeviceKeyTrial {
-        let trial = try tryDeviceKey()
+        let trial = try tryDeviceKey(journaledHeaderDigest: state.headerDigest)
         switch trial {
         case .fileUnreadableWhileLocked:
             break
         case .opensASlot:
             state.mode = .deviceKey
             state.transition = .syncingSystemSurfaces
+            state.headerDigest = nil
         case .noDeviceKey, .opensNothing:
             state.mode = .password
             state.transition = .clearingSystemSurfaces
+            state.headerDigest = nil
         }
         return trial
     }
 
-    private func tryDeviceKey() throws -> DeviceKeyTrial {
+    /// - Parameter journaledHeaderDigest: The header's digest from the journal, if there is one. The slots
+    ///   authenticate the header, so with a damaged one even the right key opens nothing.
+    private func tryDeviceKey(journaledHeaderDigest: Data? = nil) throws -> DeviceKeyTrial {
         guard let deviceKey = try deviceKeyStore.deviceKey() else { return .noDeviceKey }
         let url = EncryptedVaultFile(directory: directory, fileSystem: fileSystem).url
         let bytes: Data?
@@ -269,7 +279,13 @@ public struct VaultStorageRecovery: Sendable {
         let file = try VaultSlotFile(repairingTheHeaderOf: bytes)
         let opensASlot = VaultSlotFile.slotIndices
             .contains { (try? file.openSlot($0, with: .device(deviceKey))) != nil }
-        return opensASlot ? .opensASlot : .opensNothing
+        if opensASlot {
+            return .opensASlot
+        }
+        if let journaledHeaderDigest, journaledHeaderDigest != file.header.authenticatedDigest {
+            throw Failure.headerDamagedWhileTurning
+        }
+        return .opensNothing
     }
 
     /// Deletes a device key left over with the password on, from a turn off that failed or a deletion that did, once

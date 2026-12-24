@@ -414,7 +414,10 @@ extension VaultPasswordChangeService {
         do {
             try await session.whileUnlocked(vault.store, since: vault.lockEpoch) {
                 let key = try rootKey()
-                try await stateFile.update { $0.transition = transition }
+                try await stateFile.update { state in
+                    state.headerDigest = try headerDigestToJournal(for: transition)
+                    state.transition = transition
+                }
                 var rekeyError: (any Error)?
                 do {
                     try await vault.store.rekey(
@@ -439,6 +442,25 @@ extension VaultPasswordChangeService {
             throw error
         }
         await catchUpSystemSurfaces()
+    }
+
+    /// The digest of the encrypted file's header, for the journal. Run it holding `vault-slots.lock`.
+    ///
+    /// Turning the password back on, the header has to be shown to be intact first, by the device key opening a slot.
+    /// Otherwise a header damaged since the vault opened would be journaled as if it were right, and settling would
+    /// delete the only key to the vault. The rekey would fail then anyway.
+    ///
+    /// - Throws: `EncryptedVaultStoreError.slotLost` if there's a device key and it opens nothing.
+    private nonisolated func headerDigestToJournal(for transition: VaultStorageState.Transition) throws -> Data {
+        let url = EncryptedVaultFile(directory: directory, fileSystem: fileSystem).url
+        guard let bytes = try fileSystem.contents(of: url) else { throw EncryptedVaultStoreError.fileMissing }
+        let contents = try VaultSlotFile(repairingTheHeaderOf: bytes)
+        if transition == .turningOn, let key = try deviceKeyStore.deviceKey() {
+            let opensASlot = VaultSlotFile.slotIndices
+                .contains { (try? contents.openSlot($0, with: .device(key))) != nil }
+            guard opensASlot else { throw EncryptedVaultStoreError.slotLost }
+        }
+        return contents.header.authenticatedDigest
     }
 
     /// Brings the widgets, QuickType and AutoFill up to date with the mode settling landed in. If a hook fails, the
