@@ -961,6 +961,12 @@ extension VaultDataModel {
         await (vaultStore as? any VaultStoreDamageReporting)?.allowRemovingTheCopySetAside()
     }
 
+    /// Whether the open vault is one that opened without some of its records, asked of the store itself:
+    /// `unreadableRecords` is only as recent as the last time the items were read, and `nil` until they have been.
+    func openVaultLacksRecords() async -> Bool {
+        await (vaultStore as? any VaultStoreDamageReporting)?.unreadableRecords != nil
+    }
+
     /// Throws while the open vault is one that opened without some records, and the user hasn't allowed the change
     /// that would remove the copy of it kept aside. Adding items is always allowed: the copy can't hold them.
     func checkKeepingTheCopySetAside() throws {

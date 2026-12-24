@@ -22,7 +22,8 @@ import VaultKeygen
 ///   name instead.
 /// - Cleaning up only deletes the files this vault's auto-backup wrote (`AutoBackupConfiguration.backupFilenames`),
 ///   never another vault's, one written before they were recorded, or one the user put there (MANIFESTO C10). It
-///   always keeps the newest of them, however old, so a vault that has been backed up keeps a backup.
+///   always keeps the newest of them, however old, so a vault that has been backed up keeps a backup. While the vault
+///   is one that opened without some of its records, it deletes none: only the older ones may still hold them.
 @MainActor
 public final class AutoBackupServiceImpl: AutoBackupService {
     // MARK: - Public Properties
@@ -209,6 +210,11 @@ public final class AutoBackupServiceImpl: AutoBackupService {
     /// changes, so without that a shorter retention, or a vault left unchanged for long enough, would leave no backup
     /// at all.
     ///
+    /// While the open vault is one that opened without some of its records (`VaultUnreadableRecords`), it deletes
+    /// nothing, whatever the retention. Every backup made since lacks those records, so an older one may be the only
+    /// backup that still holds them. Cleaning up starts again with the first backup after the user has allowed changes
+    /// and made one, or a killphrase has fired, as that's when the vault stops recording it.
+    ///
     /// Then it forgets the files it deleted, and any the user has, whatever the retention, so the list doesn't grow
     /// for files that are gone. A file that isn't listed is only forgotten once the provider says it's gone
     /// (`BackupStorageProvider.containsBackup(filename:)`): one only in the cloud for now, or missed by one listing, is
@@ -220,16 +226,19 @@ public final class AutoBackupServiceImpl: AutoBackupService {
         let own = Set(configuration.backupFilenames)
         guard !own.isEmpty else { return }
         guard let provider = selectedProvider else { return }
+        // Read before checking the vault is still open, as a closed one reports nothing.
+        let openedInFull = await !dataModel.openVaultLacksRecords()
         guard await provider.isConfigured, await isStillForTheOpenVault(generation) else { return }
+        let deletesOldBackups = retention.shouldCleanup && openedInFull
 
-        if retention.shouldCleanup {
+        if deletesOldBackups {
             setStatus(.cleaningUp)
         }
 
         do {
             let backups = try await provider.listBackups()
             var forgotten = Set<String>()
-            if retention.shouldCleanup {
+            if deletesOldBackups {
                 let cutoffDate = Calendar.current.date(
                     byAdding: .day,
                     value: -retention.rawValue,
@@ -258,11 +267,11 @@ public final class AutoBackupServiceImpl: AutoBackupService {
                 await saveConfiguration()
             }
 
-            if retention.shouldCleanup {
+            if deletesOldBackups {
                 updateStatus()
             }
         } catch {
-            guard generation == vaultGeneration, retention.shouldCleanup else { return }
+            guard generation == vaultGeneration, deletesOldBackups else { return }
             setStatus(.error(.cleanupFailed(reason: error.localizedDescription)))
         }
     }

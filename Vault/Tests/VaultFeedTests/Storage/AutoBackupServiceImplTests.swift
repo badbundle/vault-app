@@ -748,6 +748,56 @@ struct AutoBackupServiceImplTests {
         }
     }
 
+    /// The vault opened without some of its records, so each new backup lacks them, and the last one from before may
+    /// be the only one that holds them. However many are made, and however far past the retention the older ones are,
+    /// none is deleted. Once the vault no longer lacks records, the retention applies again (E11).
+    @Test
+    func forceBackup_whileTheVaultLacksRecords_deletesNoBackupUntilItNoLongerDoes() async throws {
+        try await withLeakTracking {
+            let day: Double = 86400
+            let clock = EpochClockMock(currentTime: 100 * day)
+            let provider = BackupStorageProviderStub(id: "test", backups: [
+                BackupFileInfo(filename: "older.pdf", createdDate: Date(timeIntervalSince1970: 40 * day), size: 100),
+                BackupFileInfo(
+                    filename: "last-full.pdf",
+                    createdDate: Date(timeIntervalSince1970: 60 * day),
+                    size: 100,
+                ),
+            ])
+            provider.clock = clock
+            var configuration = AutoBackupConfiguration.backingUp(providerConfig: "folder", retention: .days30)
+            configuration.backupFilenames = ["older.pdf", "last-full.pdf", "gone.pdf"]
+            let storage = TwoVaultConfigurationStorage(first: configuration)
+            let vaultStore = VaultStoreStub()
+            vaultStore.unreadableRecords = VaultUnreadableRecords(items: 1, tags: 0)
+            let sut = try await makeSUT(
+                clock: clock,
+                storage: storage,
+                providers: [provider],
+                dataModel: readyDataModel(vaultStore: vaultStore),
+            )
+            var partBackups = [String]()
+            for time in [100, 140, 180] {
+                clock.currentTime = Double(time) * day
+                partBackups.append(Self.filename(at: clock))
+                await sut.forceBackup()
+            }
+            await sut.setRetention(.days7)
+
+            #expect(provider.deletedFilenames.isEmpty)
+            #expect(storage.saved[0].backupFilenames == ["older.pdf", "last-full.pdf"] + partBackups)
+            #expect(sut.status == .completed(clock.currentDate))
+
+            vaultStore.unreadableRecords = nil
+            clock.currentTime = 181 * day
+            let fullBackup = Self.filename(at: clock)
+            await sut.forceBackup()
+
+            #expect(provider.deletedFilenames == ["older.pdf", "last-full.pdf"] + partBackups.dropLast())
+            #expect(storage.saved[0].backupFilenames == [partBackups[2], fullBackup])
+        }
+    }
+
     /// Only the files this vault's auto-backup wrote: never another vault's, one from before they were recorded,
     /// or one the user put there, however old (MANIFESTO C10).
     @Test

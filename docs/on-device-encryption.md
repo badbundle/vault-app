@@ -1150,6 +1150,8 @@ payloads.
   - Cleaning up deletes only files the vault's own auto-backup wrote. It never deletes another vault's, or one the
     user put in the folder. It always keeps the newest of its own, however old: a backup is only made after the vault
     changes, so a shorter retention, or a vault left unchanged for long enough, would otherwise leave none.
+  - While the vault records that it opened without some of its records, cleaning up deletes nothing (VAULT-169).
+    Every backup made since lacks them, so an older one may be the only backup that holds them.
   - It forgets a file once it has deleted it, or once the provider says the file is gone. A file that's only in the
     cloud, or that one listing missed, is still there.
   - It forgets files that are gone even when backups are kept forever, so the list doesn't grow for them.

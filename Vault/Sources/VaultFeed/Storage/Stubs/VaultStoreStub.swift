@@ -25,6 +25,9 @@ public final class VaultStoreStub: VaultStore {
 
     public private(set) var calledMethods: [CalledMethod] = []
 
+    /// What the vault opened without, or `nil` for one that opened in full.
+    public var unreadableRecords: VaultUnreadableRecords?
+
     public private(set) var retrieveCallCount = 0
     public var retrieveHandler: (VaultStoreQuery) throws -> VaultRetrievalResult<VaultItem> = { _ in .empty() }
     public func retrieve(
@@ -118,6 +121,10 @@ public final class VaultStoreStub: VaultStore {
 }
 
 // MARK: - Helpers
+
+extension VaultStoreStub: VaultStoreDamageReporting {
+    public func allowRemovingTheCopySetAside() async {}
+}
 
 extension VaultStoreStub {
     public static var empty: VaultStoreStub {
