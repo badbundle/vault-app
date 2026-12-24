@@ -128,7 +128,9 @@ final class PrivateKeyDetailViewSnapshotTests {
         viewModel.startEditing()
         viewModel.showEditorStep(.content)
 
-        snapshotScenarios(view: makeSUT(viewModel: viewModel), dynamicTypeSizes: [.medium], height: 1600)
+        // Steps opened from the overview are pushed.
+        let view = NavigationStack { makeSUT(viewModel: viewModel) }
+        snapshotScenarios(view: view, dynamicTypeSizes: [.medium], height: 1600)
     }
 
     @Test

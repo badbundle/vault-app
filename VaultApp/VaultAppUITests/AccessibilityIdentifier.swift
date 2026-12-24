@@ -16,6 +16,19 @@ enum AccessibilityIdentifier {
 
     enum Detail {
         static let done = "detail.done"
+        static let edit = "detail.edit"
+        static let unlock = "detail.unlock"
+    }
+
+    /// The editor of an existing item.
+    enum DetailEditor {
+        static let cancel = "detail.editor.cancel"
+        static let save = "detail.editor.save"
+        static let delete = "detail.editor.delete"
+        static let confirmDelete = "detail.editor.delete.confirm"
+        static let detailsStep = "detail.editor.step.details"
+        static let contentStep = "detail.editor.step.content"
+        static let securityStep = "detail.editor.step.security"
     }
 
     enum EncryptedItem {

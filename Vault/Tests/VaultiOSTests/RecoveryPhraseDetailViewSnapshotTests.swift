@@ -165,7 +165,22 @@ final class RecoveryPhraseDetailViewSnapshotTests {
         viewModel.startEditing()
         viewModel.showEditorStep(.content)
 
-        snapshotScenarios(view: makeSUT(viewModel: viewModel), dynamicTypeSizes: [.medium], height: 1800)
+        // Steps opened from the overview are pushed.
+        let view = NavigationStack { makeSUT(viewModel: viewModel) }
+        snapshotScenarios(view: view, dynamicTypeSizes: [.medium], height: 1800)
+    }
+
+    /// A step is a screen of its own, over the editor's overview, so it's hidden itself.
+    @Test
+    func editMode_stepHiddenWhileInactive() {
+        let viewModel = makeEditingViewModel()
+        viewModel.isLocked = false
+        viewModel.areWordsRevealed = true
+        viewModel.startEditing()
+        viewModel.showEditorStep(.content)
+
+        let view = NavigationStack { makeSUT(viewModel: viewModel) }
+        snapshotScenarios(view: view, scenePhase: .inactive, dynamicTypeSizes: [.medium])
     }
 }
 
