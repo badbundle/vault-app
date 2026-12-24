@@ -156,6 +156,13 @@ extension VaultSlotFile {
             return data
         }
 
+        /// A SHA-256 digest of what the slots authenticate. It's the same for the life of the file, however it grows,
+        /// so one that has changed shows the header is damaged where no other check can: in its salt or its Argon2id
+        /// parameters. The header isn't secret, so nor is this.
+        var authenticatedDigest: Data {
+            Data(SHA256.hash(data: authenticatedBytes))
+        }
+
         private static func isValid(slotSize: Int) -> Bool {
             slotSize >= VaultSlotFile.minimumSlotSize && slotSize <= VaultSlotFile.maximumSlotSize
                 && slotSize.nonzeroBitCount == 1
