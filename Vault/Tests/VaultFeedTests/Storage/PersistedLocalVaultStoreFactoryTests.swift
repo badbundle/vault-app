@@ -14,7 +14,9 @@ struct PersistedLocalVaultStoreFactoryTests {
             archiveDirectoryName: { "failed-store" },
         )
 
+        #expect(!sut.hasStoreFiles)
         let store = sut.makeVaultStore()
+        #expect(sut.hasStoreFiles)
 
         let result = try await store.retrieve(query: .init())
         #expect(result == .empty())

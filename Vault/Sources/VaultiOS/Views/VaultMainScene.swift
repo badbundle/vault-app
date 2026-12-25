@@ -15,6 +15,7 @@ public struct VaultMainScene: Scene {
     @State private var vaultDataModel: VaultDataModel = VaultRoot.vaultDataModel
     @State private var injector: VaultInjector = VaultRoot.vaultInjector
     @State private var pendingOpenItemDetail: Identifier<VaultItem>?
+    @State private var isRecommendingPassword: Bool
     @State private var interruptedErase = VaultRoot.interruptedErase
     #if DEBUG
     @State private var isSeedingScreenshotVault = ScreenshotMode.isEnabled
@@ -28,6 +29,9 @@ public struct VaultMainScene: Scene {
         if VaultRoot.vaultStoreLoadFailureMessage == nil {
             VaultRoot.setup()
         }
+        let lock = VaultRoot.appLockService
+        _isRecommendingPassword = State(initialValue: VaultRoot.createdNewVault && !lock.isEnabled && lock
+            .offersPassword)
     }
 
     public var body: some Scene {
@@ -100,6 +104,9 @@ public struct VaultMainScene: Scene {
             ratingRequestPolicy: VaultRoot.ratingRequestPolicy,
         )
         .installToast(position: .top)
+        .sheet(isPresented: $isRecommendingPassword) {
+            NewVaultPasswordSheet()
+        }
         .environment(appLockService)
         // Here rather than in the shared views, so the AutoFill extension doesn't show next codes.
         .environment(\.showsNextCode, localSettings.state.showsNextCode)

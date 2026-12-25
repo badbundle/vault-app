@@ -7,6 +7,77 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func test_newVault_settingPasswordRequiresItOnRelaunch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-vault", "fresh"]
+        app.launch()
+        let offer = app.buttons[AccessibilityIdentifier.AppLock.offerPassword]
+        XCTAssertTrue(offer.appears(within: 10))
+        offer.tap()
+        let password = app.secureTextFields[AccessibilityIdentifier.AppLock.newPassword]
+        XCTAssertTrue(app.scrollFeed(toShow: password))
+        password.tap()
+        password.typeText(TestVault.password + "\n")
+        let confirmation = app.secureTextFields[AccessibilityIdentifier.AppLock.confirmPassword]
+        XCTAssertTrue(confirmation.appears(within: 5))
+        confirmation.typeText(TestVault.password + "\n")
+        let done = app.buttons[AccessibilityIdentifier.AppLock.passwordDone]
+        XCTAssertTrue(done.appears(within: 10))
+        done.tap()
+
+        app.relaunch(authentication: [.allow])
+        let unlockPassword = app.secureTextFields[AccessibilityIdentifier.AppLock.password]
+        XCTAssertTrue(unlockPassword.appears(within: 10))
+        unlockPassword.tap()
+        unlockPassword.typeText(TestVault.password)
+        app.buttons[AccessibilityIdentifier.AppLock.unlock].tap()
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertFalse(offer.exists)
+    }
+
+    @MainActor
+    func test_newVault_canSkipPasswordAndReopenWithoutAnotherOffer() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-vault", "fresh"]
+        app.launch()
+        let skip = app.buttons[AccessibilityIdentifier.AppLock.skipPassword]
+        XCTAssertTrue(skip.appears(within: 10))
+        skip.tap()
+        let back = app.navigationBars.buttons["BackButton"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+
+        app.relaunch(authentication: [.deny])
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertFalse(skip.exists)
+    }
+
+    @MainActor
+    func test_newVault_canOpenAndCancelPasswordSetup() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-vault", "fresh"]
+        app.launch()
+        let offer = app.buttons[AccessibilityIdentifier.AppLock.offerPassword]
+        XCTAssertTrue(offer.appears(within: 10))
+        offer.tap()
+        let cancel = app.buttons[AccessibilityIdentifier.AppLock.cancelPassword]
+        XCTAssertTrue(cancel.appears(within: 5))
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    @MainActor
+    func test_newVault_withoutDevicePasscode_canContinueWithoutPassword() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-vault", "fresh", "-ui-test-authentication", "unavailable"]
+        app.launch()
+        let skip = app.buttons[AccessibilityIdentifier.AppLock.skipPassword]
+        XCTAssertTrue(skip.appears(within: 10))
+        XCTAssertFalse(app.buttons[AccessibilityIdentifier.AppLock.offerPassword].exists)
+        skip.tap()
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    @MainActor
     func test_launch_opensOnTheFeed() throws {
         let app = XCUIApplication.launchWithDemoVault()
         let codes = app.buttons.matching(identifier: AccessibilityIdentifier.Feed.otpCode)

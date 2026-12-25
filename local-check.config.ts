@@ -1,5 +1,9 @@
 import { readdir, rm } from "node:fs/promises";
 import type { ConfigFunction, Context } from "@badbundle/local-check";
+import security from "./fastlane/EnhancedSecurity.json";
+
+// Use the release overrides here too, including on the Swift package targets.
+const hardening = ["-xcconfig", "VaultApp/Hardening.xcconfig"];
 
 // The checks `make validate` runs on a commit before it posts the green
 // "Validate (local)" check. See README.md#validation.
@@ -41,7 +45,7 @@ export default (({ xcode }) => {
         workspace: "Vault.xcworkspace",
         scheme: "CI_iOS",
         testPlan: "iOSAllTests",
-        flags: ["-skipMacroValidation", "-skipPackagePluginValidation"],
+        flags: [...hardening, "-skipMacroValidation", "-skipPackagePluginValidation"],
       }),
       ios.testWithoutBuilding(),
       // The UI tests are in the app's project, as a Swift package can't hold
@@ -54,7 +58,7 @@ export default (({ xcode }) => {
         workspace: "Vault.xcworkspace",
         scheme: "VaultAppUITests",
         testPlan: "VaultAppUITests",
-        flags: ["-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
+        flags: [...hardening, "-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
       }),
       ios.testWithoutBuilding({ name: "UI tests" }),
       {
@@ -71,7 +75,7 @@ export default (({ xcode }) => {
         scheme: "CI_macOS",
         testPlan: "macOS_SupportedTests",
         destination: "platform=macOS",
-        flags: ["-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
+        flags: [...hardening, "-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
       }),
       ios.testWithoutBuilding({ name: "Tests (macOS)", destination: "platform=macOS" }),
       // The Mac app, launched with its tests inside it: it starts, sandboxed, in its App Group.
@@ -81,7 +85,7 @@ export default (({ xcode }) => {
         scheme: "VaultMacApp",
         testPlan: "VaultMacAppTests",
         destination: "platform=macOS",
-        flags: ["-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
+        flags: [...hardening, "-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
       }),
       ios.testWithoutBuilding({ name: "Mac app tests", destination: "platform=macOS" }),
       {
@@ -105,7 +109,7 @@ export default (({ xcode }) => {
           scheme: "VaultMacAppUITests",
           testPlan: "VaultMacAppUITests",
           destination: "platform=macOS",
-          flags: ["-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
+          flags: [...hardening, "-skipMacroValidation", "-skipPackagePluginValidation", "-skipPackageUpdates"],
         }),
         skip: skipMacUITests,
       },
@@ -122,29 +126,9 @@ function skipMacUITests(): string | undefined {
   return process.env.VAULT_SKIP_MAC_UI_TESTS === "1" ? "VAULT_SKIP_MAC_UI_TESTS is set" : undefined;
 }
 
-/**
- * Apple's Enhanced Security, which the iOS and Mac apps and all their extensions must have, with these values: a
- * hardened process with a hardened heap, checked allocations, read-only dyld state, and version 2 of the enhanced
- * security and platform restrictions (docs/security-model.md, G101).
- */
-const enhancedSecurity: Record<string, unknown> = {
-  "com.apple.security.hardened-process": true,
-  "com.apple.security.hardened-process.checked-allocations": true,
-  "com.apple.security.hardened-process.dyld-ro": true,
-  "com.apple.security.hardened-process.enhanced-security-version-string": "2",
-  "com.apple.security.hardened-process.hardened-heap": true,
-  "com.apple.security.hardened-process.platform-restrictions-string": "2",
-};
-
-/**
- * Enhanced Security on iOS, where checked allocations also check pointer arithmetic for overflow. That needs the
- * `arm64e.x1` slice, which macOS doesn't have, so no Mac bundle may have the entitlement: it would do nothing, and App
- * Store Connect warns about it (ITMS-91292, VAULT-164).
- */
-const iosEnhancedSecurity: Record<string, unknown> = {
-  ...enhancedSecurity,
-  "com.apple.security.hardened-process.checked-allocations.enforce-checked-pointer-arithmetic-overflow": true,
-};
+// The same signed values the release lanes require in every architecture of the exported apps and extensions.
+const enhancedSecurity = security.common;
+const iosEnhancedSecurity = { ...enhancedSecurity, ...security.iOSOnly };
 
 /**
  * The entitlements the Mac app may have, from docs/mac-app.md's "App Sandbox" table, and the two its provisioning
@@ -225,6 +209,7 @@ async function checkMacAppEntitlements(ctx: Context, derivedData: string): Promi
     "platform=macOS",
     "-derivedDataPath",
     derivedData,
+    ...hardening,
     "-skipMacroValidation",
     "-skipPackagePluginValidation",
     "-skipPackageUpdates",
@@ -373,6 +358,7 @@ async function checkIOSAppEntitlements(ctx: Context, derivedData: string, destin
     destination,
     "-derivedDataPath",
     derivedData,
+    ...hardening,
     "-skipMacroValidation",
     "-skipPackagePluginValidation",
     "-skipPackageUpdates",

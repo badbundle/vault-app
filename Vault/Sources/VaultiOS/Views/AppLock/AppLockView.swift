@@ -276,7 +276,7 @@ struct AppLockView: View {
     }
 }
 
-/// Covers the vault while the app is out of the foreground with the app lock on, so the app switcher shows nothing
+/// Covers the vault while the app is out of the foreground, even with App Lock off, so the app switcher shows nothing
 /// of it: the lock screen's door, without the lock screen.
 struct AppPrivacyCoverView: View {
     var body: some View {

@@ -5,7 +5,7 @@ import Foundation
 /// Drawn in the app lock's window, so it covers sheets too. The lock screen, when the app is locked, takes precedence
 /// over both: it shows nothing of the vault either.
 public enum AppCover: Equatable, Sendable {
-    /// The app lock is on and the app isn't in the foreground: for the app switcher, Control Center and the like.
+    /// The app isn't in the foreground, for the app switcher, Control Center and the like.
     case privacy
     /// The screen is being recorded, mirrored or shared.
     case screenCapture

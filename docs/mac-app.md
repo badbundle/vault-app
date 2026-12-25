@@ -557,7 +557,7 @@ entitlements:
 | `com.apple.security.files.user-selected.read-write` | Saving a backup, choosing the auto-backup folder, and restoring or reading an image. |
 | `com.apple.security.files.bookmarks.app-scope` | Keeping the auto-backup folder across launches. VAULT-110 checks whether macOS 26 still needs it. |
 | `com.apple.security.print` | Printing a backup. |
-| `com.apple.security.hardened-process`, with `…hardened-heap`, `…checked-allocations` and `…dyld-ro` on, and `…enhanced-security-version-string` and `…platform-restrictions-string` at `2` | Apple's Enhanced Security (`ENABLE_ENHANCED_SECURITY`), as on iOS: a hardened heap, checked allocations, and read-only dyld state, so a memory-safety bug in Vault or a library it uses is much harder to exploit (G101). iOS also has `…checked-allocations.enforce-checked-pointer-arithmetic-overflow`, which needs the `arm64e.x1` slice. macOS doesn't have that slice, so on the Mac the entitlement would do nothing, and App Store Connect warns about it (ITMS-91292). `make validate` fails if any is missing or changed, or if a Mac bundle has the iOS one. |
+| `com.apple.security.hardened-process`, with `…hardened-heap`, `…checked-allocations`, `…checked-allocations.enforce-checked-pointer-arithmetic-overflow` and `…dyld-ro` on, and `…enhanced-security-version-string` and `…platform-restrictions-string` at `2` | Apple's Enhanced Security (G101). The app and both extensions include the `arm64e.x1` slice required for checked pointer arithmetic on supported Macs. Only iOS adds `…checked-allocations.enable-pure-data` and `…checked-allocations.no-tagged-receive`. |
 | `keychain-access-groups`: `442P244AFS.com.badbundle.vault.private`, then `442P244AFS.com.badbundle.vault`, then `442P244AFS.com.badbundle.vault.shared`, then `442P244AFS.com.badbundle.vault.widgets` | The app's own keychain items, which neither extension can read, then the App Group's, then those it shares with the AutoFill extension only, then the codes it hands its widgets. |
 
 The provisioning profile adds two more, which name the app and its team: `com.apple.application-identifier` and
@@ -586,11 +586,14 @@ Debug build has only the `arm64e` slice, which the extensions couldn't link agai
 the rest of Enhanced Security too, with the app's entitlements and values (VAULT-152): the AutoFill extension opens
 the vault with the App Lock Password, so it handles the same keys as the app.
 
-A release build is for `arm64`, `arm64e` and `x86_64`, but with pointer authentication on, Xcode builds the
-package's modules only for `arm64` and `arm64e`, so the Intel slices can't find them ("Unable to resolve module
-dependency"). The release lane sets `ARCHS` on `xcodebuild`'s command line, which the package's targets take too,
-and fails unless every Mac bundle has all three slices. `make validate` builds Debug, for this Mac only, so it doesn't
-catch this.
+The Mac release lane sets `ARCHS` on the command line for the app, extensions and packages so they all build for
+`arm64`, `arm64e`, `arm64e.x1` and `x86_64`. The lane checks all four slices in every exported bundle, including
+their signed Enhanced Security entitlements. The Intel slice keeps support for older Macs. A Debug build for the
+current Mac can't check the other architectures.
+
+Both release lanes and local validation pass `VaultApp/Hardening.xcconfig` to Xcode. This applies the apps'
+deployment targets to package dependencies too, keeping Objective-C class pointer signing consistent, and enables
+stack zero initialization, typed allocation and security warnings for C code in packages.
 
 The AutoFill extension gets the sandbox, the hardened runtime, Enhanced Security, the App Group, the App Group's and
 the shared group (`…vault.shared`) as its only keychain access groups, and the AutoFill entitlement

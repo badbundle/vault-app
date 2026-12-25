@@ -52,6 +52,11 @@ public final class PersistedLocalVaultStoreFactory {
         self.failureHandler = failureHandler
     }
 
+    /// Check before opening. Even an empty existing store has files, regardless of which items are visible.
+    package var hasStoreFiles: Bool {
+        storeBundleURLs().contains { fileExists(at: $0.url) }
+    }
+
     public func makeVaultStore() -> PersistedLocalVaultStore {
         do {
             return try makeVaultStoreOrThrow()

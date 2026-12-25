@@ -156,12 +156,14 @@ public enum VaultRoot {
             // In the app, the factory sets a store it can't open aside and starts an empty one. That one doesn't hold
             // the vault, so the password can't be set on it until the next launch opens it normally.
             let archivesBefore = vaultStoreArchives.archives().count
-            let store = try PersistedLocalVaultStoreFactory(
+            let factory = PersistedLocalVaultStoreFactory(
                 storageDirectory: vaultStorageDirectory,
                 recoveryMode: plainStoreRecoveryMode(isAppExtension: isAppExtension),
             )
-            .makeVaultStoreOrThrow()
+            let isNew = !isAppExtension && archivesBefore == 0 && !factory.hasStoreFiles
+            let store = try factory.makeVaultStoreOrThrow()
             plainVaultStoreOpenedNormally = vaultStoreArchives.archives().count == archivesBefore
+            createdNewVault = isNew && plainVaultStoreOpenedNormally
             return store
         } catch {
             // Fall back to an empty in-memory store instead of crashing at
@@ -188,6 +190,10 @@ public enum VaultRoot {
     static func plainStoreRecoveryMode(isAppExtension: Bool) -> PersistedLocalVaultStoreFactory.RecoveryMode {
         isAppExtension ? .openOnly : .recoverExistingStore
     }
+
+    /// Only for the initial password recommendation. Never infer this from a search or the visible item count.
+    @MainActor
+    private(set) static var createdNewVault = false
 
     /// Whether the plain store opened this launch without being set aside
     /// and started again empty. Converting it to an encrypted vault needs

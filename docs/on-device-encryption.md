@@ -1515,9 +1515,9 @@ So the count is never lost or lowered, and the erase deletes it, and the stamp, 
 | `UserDefaults` and keychain settings | Dates, a payload hash, auto-backup configuration, the PDF hint, the backup key | No backup settings: each vault's are in its payload (VAULT-70). App preferences stay. |
 | Wrap stamp (keychain, this device only) | Not there | When the device was last unlocked, or a key last wrapped: the same as the file's modification time |
 | Erasing after failed passwords (shared `UserDefaults`, VAULT-34; a keychain item on the Mac) | Not there | Whether it's on, stored only while it is, or on the Mac, always, with the Require Unlock delay. Nothing about which vault turned it on or off. In device backups too, but not the Mac's keychain item. |
-| Keyboard learning | Nothing from Apple's keyboard: every field turns off autocorrection and Writing Tools (VAULT-54). A third-party keyboard sees what's typed outside secure fields | Same |
+| Keyboard learning | Nothing from Apple's keyboard: every field turns off autocorrection and Writing Tools (VAULT-54). The iOS app blocks third-party keyboards | Same |
 | Spotlight index | Site names of visible, unlocked codes, only while Show in Spotlight is on and App Lock is off. Readable only while the device is unlocked | Empty: App Lock turns it off |
-| App switcher snapshot | The screen as it was, while App Lock is off | The vault door cover |
+| App switcher snapshot | The vault door cover, even with App Lock off | Same |
 | Killphrase and search passphrase keyrings | In the keychain: random keys. With the store's digests, they check a phrase as Vault does | Inside each vault's encryption, beside its digests. With the password off, in the keychain. Keys from before VAULT-127 stay in the keychain, with no digests outside the encrypted file |
 | Auto-backup folder | Encrypted backups padded to a fixed size (VAULT-75). Their file names show when each was made, so when the vault changed | Same, for each vault that has auto-backup on |
 | PDF backups, in plain text | That it's a Vault backup, when it was made, its page and QR code counts, and the hint if one was written | Same |
@@ -1567,7 +1567,7 @@ So the count is never lost or lowered, and the erase deletes it, and the stamp, 
    unwiped without failing anything.
 7. **Rollback.** Someone who can write the app's files can put back an older copy of the file. Local storage
    can't prevent this.
-8. **Surfaces outside storage.** Configured widget entities, third-party keyboards, item dates inside a duress
+8. **Surfaces outside storage.** Configured widget entities, keyboards in other apps, item dates inside a duress
    vault, auto-backups from more than one vault to the same folder, and the folder picker's last folder.
 9. **A vault's own key box.** Anyone with a vault's password can read when its key was last wrapped, which for a
    duress vault is when it was made, as its item dates show anyway. Its generation doesn't help: it starts at a
