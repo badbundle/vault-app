@@ -81,6 +81,9 @@ final class ItemEditorTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
         app.activate()
+        // The locked editor can already be in the accessibility tree while the privacy cover still blocks taps.
+        let cover = app.descendants(matching: .any)[AccessibilityIdentifier.AppLock.privacyCover]
+        XCTAssertTrue(cover.disappears(within: 5))
         XCTAssertTrue(unlock.appears(within: 5))
 
         // Back on the overview it's still locked, and there's nothing to open.

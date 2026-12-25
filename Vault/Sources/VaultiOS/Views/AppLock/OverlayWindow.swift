@@ -113,7 +113,7 @@ private final class OverlayWindowPresenter<Overlay: View> {
         if let hostingController {
             hostingController.rootView = overlay
         } else if isPresented || coversScene(.background) {
-            // Made the first time it might be needed, and kept ready: with the lock off, never.
+            // Keep the window ready for the app switcher snapshot even when App Lock is off.
             makeWindow(in: scene, showing: overlay)
         }
 
