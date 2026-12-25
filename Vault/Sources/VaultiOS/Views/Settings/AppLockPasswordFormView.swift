@@ -16,7 +16,8 @@ struct AppLockPasswordFormView: View {
     /// For setting it, or turning on erasing: the vault's last backup, the way back if the password is forgotten or the
     /// vault erased.
     private var lastBackup: VaultBackupEvent?
-    /// Closes the whole sheet, back to Settings.
+    private let isNewVault: Bool
+    /// Closes the whole sheet, including the initial offer for a new vault.
     private var close: () -> Void
 
     @FocusState private var focusedField: Field?
@@ -25,7 +26,13 @@ struct AppLockPasswordFormView: View {
         case current, new, confirmation
     }
 
-    init(viewModel: AppLockPasswordFormViewModel, lastBackup: VaultBackupEvent? = nil, close: @escaping () -> Void) {
+    init(
+        viewModel: AppLockPasswordFormViewModel,
+        lastBackup: VaultBackupEvent? = nil,
+        isNewVault: Bool = false,
+        close: @escaping () -> Void,
+    ) {
+        self.isNewVault = isNewVault
         _viewModel = State(wrappedValue: viewModel)
         self.lastBackup = lastBackup
         self.close = close
@@ -130,10 +137,12 @@ struct AppLockPasswordFormView: View {
         if viewModel.state == .done {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done", action: close)
+                    .accessibilityIdentifier("app-lock.password.done")
             }
         } else if viewModel.purpose == .set {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel", action: close)
+                    .accessibilityIdentifier("app-lock.password.cancel")
                     .tint(.red)
                     .disabled(viewModel.state == .saving)
             }
@@ -223,7 +232,9 @@ struct AppLockPasswordFormView: View {
                 systemImage: "exclamationmark.triangle.fill",
                 color: .orange,
             )
-            lastBackupNote
+            if !isNewVault {
+                lastBackupNote
+            }
         }
     }
 
@@ -394,6 +405,7 @@ struct AppLockPasswordFormView: View {
                 status: newPasswordStatus,
             )
             .secretTextInput(.verbatim)
+            .accessibilityIdentifier("app-lock.password.new")
             .focused($focusedField, equals: .new)
             .submitLabel(.next)
             .onSubmit {
@@ -411,6 +423,7 @@ struct AppLockPasswordFormView: View {
                     : .passwordConfirmation(matches: viewModel.confirmationMatches),
             )
             .secretTextInput(.verbatim)
+            .accessibilityIdentifier("app-lock.password.confirmation")
             .focused($focusedField, equals: .confirmation)
             .submitLabel(.done)
             .onSubmit(submit)

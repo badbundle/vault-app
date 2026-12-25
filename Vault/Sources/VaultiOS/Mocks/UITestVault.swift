@@ -4,13 +4,14 @@ import LocalAuthentication
 import SwiftUI
 import VaultFeed
 
-/// Launch-argument driven vaults with the lock on, for the UI tests in `VaultApp/VaultAppUITests`.
+/// Launch-argument driven vaults, for the UI tests in `VaultApp/VaultAppUITests`.
 ///
 /// Each runs on `UITestVaultStorage`: a directory, defaults and keychain items of its own, so the simulator's own vault
 /// is never read or written. A test has the app prepare a vault in a launch of its own, then launches it again on
 /// that vault, which it starts on just as it would on a device:
 ///
 /// - `-ui-test-vault <preset>` empties the storage, prepares the `Preset` there, then shows `preparedIdentifier`.
+/// - `-ui-test-vault fresh` empties the test storage and opens it as a new vault.
 /// - `-ui-test-vault open` opens the vault the last launch prepared.
 /// - `-ui-test-authentication <answers>` is how device authentication answers: `allow`, `deny` or `cancel`, one for
 ///   each prompt in turn and the last for every prompt after it, separated by commas. Or `unavailable`, as on a device
@@ -71,7 +72,8 @@ enum UITestVault {
                 )
             }
             isEnabled = true
-            if vault != UITestVaultStorage.openValue {
+            // "fresh" empties the test storage and launches normally, with no preset to seed.
+            if vault != UITestVaultStorage.openValue, vault != "fresh" {
                 preset = Self.parse(vault, argument: UITestVaultStorage.launchArgument)
             }
             authenticationPolicy = Self.policy(Self.value(after: "-ui-test-authentication", in: arguments) ?? "allow")

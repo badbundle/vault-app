@@ -29,6 +29,21 @@ final class AppLockTests: XCTestCase {
     }
 
     @MainActor
+    func test_leavingTheApp_withAppLockOff_coversWithoutLocking() throws {
+        let app = XCUIApplication.launchWithDemoVault()
+        let item = app.buttons[AccessibilityIdentifier.Feed.encryptedItem].firstMatch
+        XCTAssertTrue(item.appears(within: 10))
+
+        let cover = app.descendants(matching: .any)[AccessibilityIdentifier.AppLock.privacyCover]
+        let card = showAppSwitcher()
+        XCTAssertTrue(card.appears(within: 5))
+        XCTAssertTrue(cover.exists)
+        card.tap()
+        XCTAssertTrue(cover.disappears(within: 5))
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    @MainActor
     func test_leavingTheApp_withRequireUnlockImmediately_coversTheVaultAndLocksIt() throws {
         // The prompt as the app launches passes, and the one as it comes back is dismissed.
         let app = XCUIApplication.launch(preparing: .appLock, authentication: [.allow, .cancel], appLockDelay: 0)

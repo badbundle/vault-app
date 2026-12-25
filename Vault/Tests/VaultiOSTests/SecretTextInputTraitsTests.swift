@@ -8,6 +8,13 @@ import UIKit
 /// actually reads.
 @MainActor
 struct SecretTextInputTraitsTests {
+    @Test
+    func appDelegate_rejectsOnlyCustomKeyboards() {
+        let delegate = VaultApplicationDelegate()
+        #expect(!delegate.application(.shared, shouldAllowExtensionPointIdentifier: .keyboard))
+        #expect(delegate.application(.shared, shouldAllowExtensionPointIdentifier: .init(rawValue: "other")))
+    }
+
     @Test(arguments: [
         (SecretTextInput.prose, UITextAutocapitalizationType.sentences, UIKeyboardType.default),
         (.verbatim, .none, .default),

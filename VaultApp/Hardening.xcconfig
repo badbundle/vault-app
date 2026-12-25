@@ -1,0 +1,7 @@
+// Pass with -xcconfig so these reach Swift package dependencies, including CArgon2 and cmark.
+// Match the apps' deployment targets so every arm64e object agrees on Objective-C class pointer signing.
+IPHONEOS_DEPLOYMENT_TARGET = 27.0
+MACOSX_DEPLOYMENT_TARGET = 26.0
+CLANG_ENABLE_STACK_ZERO_INIT = YES
+CLANG_ENABLE_C_TYPED_ALLOCATOR_SUPPORT = YES
+ENABLE_SECURITY_COMPILER_WARNINGS = YES

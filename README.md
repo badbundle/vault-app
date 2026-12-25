@@ -18,8 +18,8 @@ Vault is an open-source iPhone, iPad and Mac app for the secrets you can't affor
 
 ### When you're forced to unlock it
 
-- App Lock, off by default: Face ID, Touch ID or the passcode, locking straight away or after 1, 5 or 15 minutes, with a cover in the app switcher.
-- An App Lock Password that encrypts the whole vault on the device with AES-256-GCM. It's asked for after Face ID or the passcode, and wrong ones wait longer each time, as iOS does.
+- App Lock, off by default: Face ID, Touch ID or the passcode, locking straight away or after 1, 5 or 15 minutes. Vault covers the iOS app switcher even with App Lock off.
+- An App Lock Password that encrypts the whole vault on the device with AES-256-GCM. Vault recommends it when you create a vault on iOS. It's asked for after Face ID or the passcode, and wrong ones wait longer each time, as iOS does.
 - A duress password that opens a separate vault, with its own backups, instead of the real one.
 - Hidden items that only show while the search is their passphrase.
 - Killphrases that quietly delete an item from the vault as soon as they're searched for.

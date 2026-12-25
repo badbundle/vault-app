@@ -43,6 +43,12 @@ enum AccessibilityIdentifier {
     }
 
     enum AppLock {
+        static let offerPassword = "app-lock.recommendation.set"
+        static let skipPassword = "app-lock.recommendation.skip"
+        static let newPassword = "app-lock.password.new"
+        static let confirmPassword = "app-lock.password.confirmation"
+        static let passwordDone = "app-lock.password.done"
+        static let cancelPassword = "app-lock.password.cancel"
         static let unlock = "app-lock.unlock"
         static let password = "app-lock.password"
         static let privacyCover = "app-lock.privacy-cover"

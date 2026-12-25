@@ -8,7 +8,7 @@ import VaultSettings
 ///
 /// Nothing of `content` is built while the app is locked, and a window of its own covers everything else in the
 /// scene, sheets included: the lock screen while the app is locked, otherwise whichever `AppCover` the scene needs.
-/// That's the privacy cover whenever the lock is on and the app isn't in the foreground, and the screen capture cover
+/// That's the privacy cover when the app leaves the foreground, even with App Lock off, and the screen capture cover
 /// while the screen is recorded, mirrored or shared (unless the user has turned that off). Without either, this is
 /// just `content`.
 struct AppLockContainer<Content: View>: View {

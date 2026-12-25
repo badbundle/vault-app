@@ -189,12 +189,10 @@ public final class AppLockService {
     /// Whether a scene in `phase` should hide the vault behind the privacy cover, so the app switcher and anyone
     /// glancing at the screen see nothing of it.
     ///
-    /// Only while the lock is on. The app is inactive under the app's own Face ID prompts as well as under Control
-    /// Center, so the cover leaves those alone rather than flashing up behind them: the app locks, and is covered,
-    /// if it goes to the background from one.
+    /// The cover is independent of App Lock. Avoid flashing behind our own authentication prompt, but always
+    /// cover the scene when it enters the background, even from that prompt.
     public func requiresPrivacyCover(in phase: AppScenePhase) -> Bool {
-        guard isEnabled else { return false }
-        return switch phase {
+        switch phase {
         case .active: false
         case .inactive: !authenticationService.isAuthenticating
         case .background: true

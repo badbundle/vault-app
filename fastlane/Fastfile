@@ -13,6 +13,7 @@
 # Uncomment the line if you want fastlane to automatically update itself
 # update_fastlane
 
+require "json"
 require "open3"
 require "plist"
 require "tmpdir"
@@ -29,12 +30,11 @@ TEAM_ID = "442P244AFS" unless defined?(TEAM_ID)
 ASC_TEAM_ID = "127471357" unless defined?(ASC_TEAM_ID)
 APP_IDENTIFIER = "com.badbundle.vault" unless defined?(APP_IDENTIFIER)
 SHARED_KEYCHAIN_GROUP = "#{TEAM_ID}.com.badbundle.vault.shared" unless defined?(SHARED_KEYCHAIN_GROUP)
-# The Mac build's architectures: Intel, Apple silicon, and Apple silicon with pointer authentication (Enhanced
-# Security, docs/mac-app.md). Every Mac bundle's executable must have all three.
-MAC_ARCHS = %w[arm64 arm64e x86_64].freeze unless defined?(MAC_ARCHS)
-# The iOS build's: arm64, arm64e for pointer authentication, and arm64e.x1, without which the checked pointer
-# arithmetic entitlement has no effect (ITMS-91292). Every iOS bundle's executable must have all three.
+# Both platforms need arm64e for pointer authentication and arm64e.x1 for checked pointer arithmetic.
 IOS_ARCHS = %w[arm64 arm64e arm64e.x1].freeze unless defined?(IOS_ARCHS)
+MAC_ARCHS = (IOS_ARCHS + %w[x86_64]).freeze unless defined?(MAC_ARCHS)
+HARDENING_CONFIG = File.join(REPO_ROOT, "VaultApp/Hardening.xcconfig") unless defined?(HARDENING_CONFIG)
+ENHANCED_SECURITY = JSON.parse(File.read(File.join(REPO_ROOT, "fastlane/EnhancedSecurity.json"))) unless defined?(ENHANCED_SECURITY)
 
 # The App Store build's bundles on each platform, and the App Groups and keychain access groups each must have
 # (docs/mac-app.md, and the entitlements checks in local-check.config.ts). nil is none at all.
@@ -107,6 +107,25 @@ ensure
   ENV["PATH"] = original_path
 end
 
+# codesign normally shows just one architecture. Check all of them after export has re-signed the bundles.
+# Require the exact hardened-process set, so soft mode or an opt-out like no-guard-objects also fails the check.
+def release_entitlements(path, archs, mac:)
+  expected = ENHANCED_SECURITY.fetch("common")
+  expected = expected.merge(ENHANCED_SECURITY.fetch("iOSOnly")) unless mac
+  signatures = archs.map do |arch|
+    xml, error, status = Open3.capture3("codesign", "--display", "--arch", arch, "--entitlements", "-", "--xml", path)
+    UI.user_error!("Can't read #{path} (#{arch}) entitlements: #{error}") unless status.success?
+    entitlements = Plist.parse_xml(xml) || {}
+    actual = entitlements.select { |key, _| key.start_with?("com.apple.security.hardened-process") }
+    unless actual == expected
+      UI.user_error!("#{path} (#{arch}) Enhanced Security settings differ from EnhancedSecurity.json: #{actual}")
+    end
+    entitlements
+  end
+  UI.user_error!("#{path} has different entitlements across architectures") unless signatures.uniq.one?
+  signatures.first
+end
+
 # Fails unless every bundle of an exported build has this version and build number, is signed for the App Store with
 # the team's Apple Distribution certificate, and has exactly its App Groups and keychain access groups, with nothing
 # only a development build has (get-task-allow) and no sandbox exception, and is built for exactly IOS_ARCHS or
@@ -141,8 +160,7 @@ def check_release_bundles(root, bundles, version:, build_number:, mac:)
       UI.user_error!("#{relative_path}'s UIRequiredDeviceCapabilities doesn't include arm64")
     end
 
-    entitlements_xml, = Open3.capture3("codesign", "--display", "--entitlements", "-", "--xml", path)
-    entitlements = Plist.parse_xml(entitlements_xml) || {}
+    entitlements = release_entitlements(path, archs, mac: mac)
     debuggable = entitlements.select { |key, value| key.end_with?("get-task-allow") && value != false }
     exceptions = entitlements.keys.grep(/temporary-exception/)
     unless debuggable.empty? && exceptions.empty?
@@ -309,6 +327,7 @@ private_lane :build_ios_release do |options|
     scheme: "VaultApp",
     clean: true,
     skip_package_ipa: true,
+    xcconfig: HARDENING_CONFIG,
     # Allow non-interactive release archives to run approved SwiftPM build tool plugins.
     xcargs: "-allowProvisioningUpdates -skipPackagePluginValidation CURRENT_PROJECT_VERSION=#{build_number}"
   )
@@ -372,9 +391,9 @@ private_lane :build_mac_release do |options|
       destination: "generic/platform=macOS",
       clean: true,
       skip_package_pkg: true,
+      xcconfig: HARDENING_CONFIG,
       output_directory: archive_output,
-      # The targets build for MAC_ARCHS, arm64e for Enhanced Security among them, but Xcode builds the package's
-      # modules only for arm64 and arm64e unless told, and the x86_64 slices then can't find them. Set on the command
+      # Xcode can omit architectures from the package modules, leaving the Intel slice unable to link. Set on the command
       # line, it applies to the package's targets too.
       xcargs: "-allowProvisioningUpdates -skipPackagePluginValidation CURRENT_PROJECT_VERSION=#{build_number} " \
               "ARCHS='#{MAC_ARCHS.join(' ')}'"

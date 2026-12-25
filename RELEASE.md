@@ -73,8 +73,20 @@ bundle exec fastlane increment_build
 The unit tests stand in for Face ID and the passcode, and the simulator has
 neither, so the app's use of the real ones is checked by hand, on an iPhone
 with Face ID and a passcode, before each release. The Mac's checks follow, and
-both are done for every release, as both platforms ship. With App Lock on and an App
-Lock Password set:
+both are done for every release, as both platforms ship.
+
+- On a fresh iOS test vault, skip the password offer and relaunch. Check it stays
+  dismissed. With App Lock off, check the app switcher covers a note and an open
+  sheet. With a custom keyboard selected in another app, check that Vault uses
+  the system keyboard in notes and search.
+- On another fresh test vault, set the password at the offer and relaunch.
+  Check that opening it takes device authentication and the password.
+- Exercise hardware memory tagging and checked pointer arithmetic on supported
+  devices, including an A19, an A20 Pro and an M6 Mac where available. Open
+  Vault, use AutoFill, refresh a widget, and back up and restore a large test
+  vault. Check for crashes and memory pressure in the extensions.
+
+With App Lock on and an App Lock Password set:
 
 - Launch: Face ID is asked for by itself, then the password. The vault opens
   with the password.
@@ -193,7 +205,10 @@ The release lane:
   each has the version in `VaultApp/Version.xcconfig` and that build number, is
   signed with the Apple Distribution certificate, has no `get-task-allow` and
   no temporary exceptions, and has exactly the App Groups and keychain access
-  groups its target's entitlements list. On the Mac, each is also sandboxed,
+  groups its target's entitlements list. Every executable must include `arm64`,
+  `arm64e` and `arm64e.x1`, plus `x86_64` on the Mac. Each slice must have the
+  signed Enhanced Security values in `fastlane/EnhancedSecurity.json` and agree
+  with every other slice in its bundle. On the Mac, each is also sandboxed,
   with the hardened runtime, and the `.pkg` is signed with the Mac installer
   certificate. A build that fails any of them uploads nothing
 - uploads the iOS build to App Store Connect, with the listing in

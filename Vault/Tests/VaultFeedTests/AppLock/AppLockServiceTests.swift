@@ -317,31 +317,22 @@ struct AppLockServiceTests {
 
     // MARK: - Privacy cover
 
-    @Test
-    func requiresPrivacyCover_lockOn_whenNotActive() throws {
-        let (sut, _) = try makeSUT(isEnabled: true)
+    @Test(arguments: [true, false])
+    func requiresPrivacyCover_whenNotActive(isEnabled: Bool) throws {
+        let (sut, _) = try makeSUT(isEnabled: isEnabled)
 
         #expect(!sut.requiresPrivacyCover(in: .active))
         #expect(sut.requiresPrivacyCover(in: .inactive))
         #expect(sut.requiresPrivacyCover(in: .background))
     }
 
-    @Test
-    func requiresPrivacyCover_lockOff_never() throws {
-        let (sut, _) = try makeSUT(isEnabled: false)
-
-        #expect(!sut.requiresPrivacyCover(in: .active))
-        #expect(!sut.requiresPrivacyCover(in: .inactive))
-        #expect(!sut.requiresPrivacyCover(in: .background))
-    }
-
-    @Test
-    func requiresPrivacyCover_notWhileTheAppsOwnPromptIsUp() async throws {
+    @Test(arguments: [true, false])
+    func requiresPrivacyCover_notWhileTheAppsOwnPromptIsUp(isEnabled: Bool) async throws {
         // The app is inactive under its own Face ID prompts: the cover stays away rather than flashing up behind
         // them, unless the app goes to the background.
         let policy = PendingAuthenticationPolicy()
         let authenticationService = DeviceAuthenticationService(policy: policy)
-        let (sut, _) = try makeSUT(isEnabled: true, authenticationService: authenticationService)
+        let (sut, _) = try makeSUT(isEnabled: isEnabled, authenticationService: authenticationService)
 
         let prompt = Task { try await authenticationService.authenticate(reason: "Unlock item") }
         await policy.waitForPrompt()
