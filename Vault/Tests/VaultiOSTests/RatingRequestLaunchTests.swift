@@ -17,7 +17,11 @@ struct RatingRequestLaunchTests {
 
     @Test
     func navigationView_builtAgainAsOnAnUnlock_asksThroughTheSamePolicy() throws {
-        let policy = RatingRequestPolicy(isEnabled: true, installDate: .distantPast, clock: EpochClockMock(currentTime: 0))
+        let policy = RatingRequestPolicy(
+            isEnabled: true,
+            installDate: .distantPast,
+            clock: EpochClockMock(currentTime: 0),
+        )
         let beforeLocking = try makeNavigationView(ratingRequestPolicy: policy)
         #expect(beforeLocking.ratingRequestPolicy?.shouldAsk() == true)
 
