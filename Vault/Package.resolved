@@ -1,13 +1,13 @@
 {
-  "originHash" : "ee92230cbf8db918fdc0e53bdad3c6162fd3a3d4fdb3e0c1115e153275f42ff4",
+  "originHash" : "dc37f8cca7aec9fe498ecdf89cf1c1092907a43bcd1091a0c5c776de319a43ad",
   "pins" : [
     {
       "identity" : "bad-bundle-apps",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/badbundle/bad-bundle-apps",
       "state" : {
-        "revision" : "06c64fe92a7fe59abf7432cfa5ef4264013e5a8c",
-        "version" : "0.1.1"
+        "revision" : "f2a6dd1103b571d6b1b9b1b0d0a6a041a223ef54",
+        "version" : "0.1.2"
       }
     },
     {

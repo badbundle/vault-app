@@ -46,6 +46,8 @@ struct VaultMacAboutView: View {
                     BadBundleAppLink(app)
                 }
             }
+            // Without this, a stack this tall cuts the longer taglines to one line.
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 2) {
                 Text("Copyright 2026 Bad Bundle Limited")
