@@ -85,7 +85,7 @@ both are done for every release, as both platforms ship.
   devices, including an A19, an A20 Pro and an M6 Mac where available. Open
   Vault, use AutoFill, refresh a widget, and back up and restore a large test
   vault. Check for crashes and memory pressure in the extensions.
-- On the same devices, check the memory protections in About, by the version.
+- On the same devices, open Memory Protections at the bottom of About.
   A release build lists Pointer Authentication, Hardened Heap, Read-Only
   Platform Memory, Typed Allocation and Stack Zero Initialization on every one,
   with Memory Integrity Enforcement from an A19 or M5, Checked Pointer

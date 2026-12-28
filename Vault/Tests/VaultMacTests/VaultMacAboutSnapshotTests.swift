@@ -23,6 +23,19 @@ struct VaultMacAboutSnapshotTests {
         )
     }
 
+    /// With the memory protections opened, the window grows to fit them all.
+    @Test
+    func about_showingMemoryProtections() {
+        let view = VaultMacAboutView(
+            version: "Version 2.0 (100016)",
+            memoryProtections: MemoryProtection.allCases,
+            isShowingMemoryProtections: true,
+            openHelp: { _ in },
+        )
+
+        assertSnapshot(of: view, as: .macWindow(width: 400, height: 840))
+    }
+
     /// With no protection on, as on a Mac with an Intel processor in a build of your own, there's no heading either.
     @Test
     func about_withNoMemoryProtections() {

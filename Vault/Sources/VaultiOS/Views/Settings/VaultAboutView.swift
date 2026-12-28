@@ -6,6 +6,7 @@ import VaultSettings
 
 struct VaultAboutView: View {
     @State private var viewModel: SettingsViewModel
+    @State private var isShowingMemoryProtections: Bool
     private let appVersionText: String
     private let memoryProtections: [MemoryProtection]
 
@@ -13,8 +14,10 @@ struct VaultAboutView: View {
         viewModel: SettingsViewModel,
         appVersionText: String = Bundle.main.vaultAboutVersionText,
         memoryProtections: [MemoryProtection] = MemoryProtection.active,
+        isShowingMemoryProtections: Bool = false,
     ) {
         self.viewModel = viewModel
+        self.isShowingMemoryProtections = isShowingMemoryProtections
         self.appVersionText = appVersionText
         self.memoryProtections = memoryProtections
     }
@@ -121,7 +124,8 @@ struct VaultAboutView: View {
     }
 
     /// A plain footnote, worded and styled like the one at the end of GPS's settings, plus its "Open source" line:
-    /// Vault is open source, and GPS isn't. The version sits below it, then the memory protections that are on.
+    /// Vault is open source, and GPS isn't. The version sits below it, then the memory protections that are on, which
+    /// open when they're wanted.
     private var mastheadSection: some View {
         Section {
             VStack(alignment: .center, spacing: 4) {
@@ -132,7 +136,6 @@ struct VaultAboutView: View {
                     .padding(.top, 12)
                 if !memoryProtections.isEmpty {
                     memoryProtectionList
-                        .padding(.top, 12)
                 }
             }
             .font(.caption2)
@@ -145,15 +148,48 @@ struct VaultAboutView: View {
     }
 
     private var memoryProtectionList: some View {
-        VStack(alignment: .center, spacing: 4) {
-            Text("Memory Protections")
+        DisclosureGroup("Memory Protections", isExpanded: $isShowingMemoryProtections) {
+            VStack(alignment: .center, spacing: 4) {
+                ForEach(memoryProtections, id: \.self) { protection in
+                    Text(protection.name)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("about.memory-protections")
+        }
+        .disclosureGroupStyle(FootnoteDisclosureStyle())
+    }
+}
+
+/// Opens and closes part of a centered footnote, with a chevron beside its title that turns down when it's open.
+private struct FootnoteDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .center, spacing: 0) {
+            Button {
+                withAnimation(.snappy) {
+                    configuration.isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    configuration.label
+                    Image(systemName: "chevron.right")
+                        .imageScale(.small)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
                 .fontWeight(.semibold)
-            ForEach(memoryProtections, id: \.self) { protection in
-                Text(protection.name)
+                // The text is small, so the space around it can be tapped too.
+                .padding(.vertical, 16)
+                .padding(.horizontal, 12)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? Text("Expanded") : Text("Collapsed"))
+
+            if configuration.isExpanded {
+                configuration.content
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("about.memory-protections")
     }
 }
 
