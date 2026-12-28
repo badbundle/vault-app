@@ -77,6 +77,13 @@
     {
       "target" : {
         "containerPath" : "container:",
+        "identifier" : "VaultRatingsTests",
+        "name" : "VaultRatingsTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:",
         "identifier" : "VaultSettingsTests",
         "name" : "VaultSettingsTests"
       }

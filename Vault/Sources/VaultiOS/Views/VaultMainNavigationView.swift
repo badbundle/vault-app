@@ -1,6 +1,7 @@
 import SwiftUI
 import Toasts
 import VaultFeed
+import VaultRatings
 import VaultSettings
 
 struct VaultMainNavigationView: View {

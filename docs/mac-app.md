@@ -682,6 +682,7 @@ setting was off: an accepted limit.
 | CryptoEngine, CArgon2, FoundationExtensions, VaultCore, VaultKeygen, VaultSettings | yes | yes | Already build for macOS. |
 | ImageTools, VaultExport | yes | yes | Their rendering moves off UIKit (VAULT-104). |
 | VaultBackup, VaultFeed | yes | yes | Build for macOS once ImageTools and VaultExport do (VAULT-103). |
+| VaultRatings | yes | yes | When iOS asks for a rating. Builds for macOS, where nothing uses it (G107). |
 | VaultAppIcon | yes | yes | SwiftUI only. The Mac's app icon is rendered from it, like iOS's, as an Icon Composer document. |
 | VaultiOS, VaultiOSAutofill | yes | no | Unchanged. |
 | VaultiOSShared, VaultiOSWidgets | yes | yes | The widgets, shared with the Mac's (VAULT-115): only where their codes come from differs (`OTPWidgetSource`). They keep their names, which the widgets' App Intents carry. |

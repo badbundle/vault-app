@@ -1,6 +1,8 @@
 import Foundation
 import Testing
+import VaultCore
 import VaultFeed
+import VaultRatings
 import VaultSettings
 @testable import VaultiOS
 
@@ -15,13 +17,13 @@ struct RatingRequestLaunchTests {
 
     @Test
     func navigationView_builtAgainAsOnAnUnlock_asksThroughTheSamePolicy() throws {
-        let policy = RatingRequestPolicy(isEnabled: true)
+        let policy = RatingRequestPolicy(isEnabled: true, installDate: nil, clock: EpochClockMock(currentTime: 0))
         let beforeLocking = try makeNavigationView(ratingRequestPolicy: policy)
-        #expect(beforeLocking.ratingRequestPolicy?.shouldAsk() == true)
+        #expect(beforeLocking.ratingRequestPolicy?.shouldAsk(after: .backup) == true)
 
         let afterUnlocking = try makeNavigationView(ratingRequestPolicy: policy)
 
-        #expect(afterUnlocking.ratingRequestPolicy?.shouldAsk() == false)
+        #expect(afterUnlocking.ratingRequestPolicy?.shouldAsk(after: .backup) == false)
     }
 
     @Test

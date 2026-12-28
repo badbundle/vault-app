@@ -3,6 +3,7 @@ import FoundationExtensions
 import SwiftSecurity
 import UIKit
 import VaultFeed
+import VaultRatings
 import VaultSettings
 #if canImport(WidgetKit)
 import WidgetKit
@@ -457,7 +458,11 @@ public enum VaultRoot {
     /// When Vault may ask for a rating: one policy for the whole launch. `AppLockContainer` builds the vault's views
     /// again on every unlock, so a policy of theirs would ask again after each (G107).
     @MainActor
-    static let ratingRequestPolicy = RatingRequestPolicy(isEnabled: asksForRatings)
+    static let ratingRequestPolicy = RatingRequestPolicy(
+        isEnabled: asksForRatings,
+        installDate: AppInstallDate.read(),
+        clock: clock,
+    )
 
     /// Never while the App Store screenshots or the UI tests are running, which only a debug build can do.
     private static var asksForRatings: Bool {
