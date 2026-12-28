@@ -91,7 +91,7 @@ struct BackupSavePDFView: View {
         .sensoryFeedback(.success, trigger: viewModel.isSaved) { _, isSaved in
             isSaved
         }
-        .asksForRating(after: .backup, when: viewModel.isSaved)
+        .asksForRating(when: viewModel.isSaved)
         .fullScreenCover(item: Binding(
             get: { selectedPageIndex.map { PDFPageSelection(
                 index: $0,

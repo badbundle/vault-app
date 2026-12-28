@@ -1,27 +1,8 @@
 import Foundation
 import VaultCore
 
-/// Something that went well and is over, so asking for a rating a moment later interrupts nothing.
-public enum RatingMoment: Equatable, Hashable, CaseIterable, Sendable {
-    /// A backup was saved, printed or sent, or Check a Backup opened one.
-    case backup
-    /// The user closed the page of an item that had shown them what's in it.
-    case item
-
-    /// Whether Vault asks after this only once it has been in use for a while.
-    ///
-    /// Making or checking a backup takes some care, and few people do it often, so it's worth asking after however new
-    /// Vault is. Everyone opens items, from the first day.
-    var needsTimeInUse: Bool {
-        switch self {
-        case .backup: false
-        case .item: true
-        }
-    }
-}
-
-/// Says when Vault may ask for a rating with Apple's prompt: once each time the app is opened, at most, and Apple
-/// then decides whether the prompt shows (no more than three times a year).
+/// Says when Vault may ask for a rating with Apple's prompt: only once it has been in use for two weeks, and at most
+/// once each time the app is opened. Apple then decides whether the prompt shows (no more than three times a year).
 ///
 /// It remembers only that it asked in this launch, in memory, and saves nothing: not in a vault, the preferences or
 /// the keychain. A saved record of asking would say that someone kept or checked a backup, and when, to anyone with a
@@ -30,7 +11,7 @@ public enum RatingMoment: Equatable, Hashable, CaseIterable, Sendable {
 /// too: it's worked out from `AppInstallDate`, which is on the device anyway, not from a count of the days it was used.
 @MainActor
 public final class RatingRequestPolicy {
-    /// How long Vault is in use before it asks after something as ordinary as opening an item: two weeks.
+    /// How long Vault is in use before it asks: two weeks, for people to know what they think of it.
     public static let timeInUse: TimeInterval = 14 * 24 * 60 * 60
 
     private let isEnabled: Bool
@@ -48,13 +29,12 @@ public final class RatingRequestPolicy {
         self.clock = clock
     }
 
-    /// Whether to ask now, after `moment`.
+    /// Whether to ask now.
     ///
-    /// Once it has said `true`, it says `false` until the app is opened again, whatever the moment. Saying `false`
-    /// because Vault is too new uses nothing up.
-    public func shouldAsk(after moment: RatingMoment) -> Bool {
-        guard isEnabled, !hasAsked else { return false }
-        guard !moment.needsTimeInUse || hasBeenInUseLongEnough else { return false }
+    /// Once it has said `true`, it says `false` until the app is opened again. Saying `false` because Vault is too new
+    /// uses nothing up.
+    public func shouldAsk() -> Bool {
+        guard isEnabled, !hasAsked, hasBeenInUseLongEnough else { return false }
         hasAsked = true
         return true
     }

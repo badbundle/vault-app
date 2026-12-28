@@ -12,7 +12,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Added
 
-- On the iPhone and iPad, once Vault has been installed for two weeks, it may ask for a rating with Apple's own prompt a moment after you close an item. As with the prompt after a backup, that's at most once each time the app is opened, and Apple decides whether it shows. Vault doesn't count or record your use of it: it goes by the date iOS made its folder
+- On the iPhone and iPad, Vault may also ask for a rating with Apple's own prompt a moment after you close an item. As with the prompt after a backup, that's at most once each time the app is opened, and Apple decides whether it shows
 - Vault recommends an optional App Lock Password when you create a vault on iPhone or iPad. You can skip it and set one later in Settings
 - Every QR code on a PDF backup now has its number printed around it, such as #3, and a thin outline that sets it apart from the others. When you scan a backup, Vault shows the numbers still to scan, so a code you missed is easy to find. The numbers are outside the codes, which are no smaller and no harder to scan
 - Backup Seal, on iOS and the Mac. Every backup now has a seal: a badge in one of eleven colors with a dial on it, and a code such as SMHX-9FFR, both worked out from the backup's encrypted bytes, so every copy of a backup has the same seal and two backups almost never do. It's printed on the PDF beside its title, now Sealed Vault Export, with its code under the title and at the top of every page, shown once a PDF backup is saved, and shown on the password screen when restoring or checking a backup, so you can see it's the one you meant. Check a Backup stamps the seal in once the backup opens, then says how Vault checked it: the password-derived key and its settings (such as Argon2id, 512 MiB, 32 passes, 4 lanes), that the backup is unmodified, that it's fully readable, and whether it uses Vault's latest encryption for backups. A backup made with an older version still restores, and is marked with a warning that a new backup is better protected. The seal says nothing about what's in the backup, and Vault keeps no record of it
@@ -21,6 +21,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Changed
 
+- Vault never asks for a rating until it has been installed for two weeks, including after a backup. It doesn't count or record your use of it: it goes by the date iOS made its folder
 - On iPhone and iPad, Vault uses the system keyboard throughout the app and covers the app switcher preview even with App Lock off
 - Stronger memory protections in Vault, AutoFill and widgets on supported iPhones, iPads and Macs
 - On the iPhone and iPad, editing an item now opens in a sheet over its page, and each part of it, such as Appearance or Privacy & Security, is a screen of its own that slides in and has the usual back button and swipe back. Before, the page changed into the editor without an animation, and its parts could be laid out oddly as they swapped. Cancel and Save are always there, and close the sheet. An item opened from the feed while it's being edited goes straight to its editor, and back to the feed once it's saved or cancelled. A locked item, a recovery phrase or a private key is covered on every one of these screens, as before

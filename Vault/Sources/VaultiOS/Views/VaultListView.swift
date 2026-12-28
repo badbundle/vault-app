@@ -113,7 +113,7 @@ struct VaultListView<
                 itemVisit.didMoveOn()
             }
         }
-        .asksForRating(after: .item, when: itemVisit.isFinished)
+        .asksForRating(when: itemVisit.isFinished)
         .onAppear {
             viewGenerator.didAppear()
             openPendingItemDetailIfPossible()

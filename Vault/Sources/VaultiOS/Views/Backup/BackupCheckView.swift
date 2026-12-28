@@ -45,7 +45,7 @@ struct BackupCheckView: View {
         .sensoryFeedback(.success, trigger: viewModel.state) { _, newValue in
             newValue.isOpened
         }
-        .asksForRating(after: .backup, when: viewModel.state.isOpened)
+        .asksForRating(when: viewModel.state.isOpened)
         .sheet(item: $modal, onDismiss: { viewModel.cancelPasswordEntry() }, content: { item in
             switch item {
             case let .enterPassword(encryptedVault):
