@@ -3,11 +3,13 @@ import SwiftUI
 import VaultAppIcon
 import VaultSettings
 
-/// The About window: the app's icon, name and version, its policies and libraries, where its source is, and the
-/// other Bad Bundle apps.
+/// The About window: the app's icon, name, version and memory protections, its policies and libraries, where its source
+/// is, and the other Bad Bundle apps.
 struct VaultMacAboutView: View {
     /// "Version 2.0 (100016)": the app's, though snapshot tests give a fixed one.
     var version = Self.version
+    /// The ones that are on, though snapshot tests give a fixed list.
+    var memoryProtections = MemoryProtection.active
     var openHelp: (VaultMacHelpPage) -> Void
 
     var body: some View {
@@ -23,6 +25,10 @@ struct VaultMacAboutView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("about.version")
+                if !memoryProtections.isEmpty {
+                    memoryProtectionList
+                        .padding(.top, 4)
+                }
             }
             Text(
                 "Vault keeps the data you can't afford to lose or leak: recovery phrases, private keys, notes and two-factor codes, encrypted on this Mac and never online.",
@@ -53,6 +59,28 @@ struct VaultMacAboutView: View {
         }
         .padding(28)
         .frame(width: 400)
+    }
+
+    /// On as few lines as they fit, rather than one to a line, so the window still fits a small screen.
+    private var memoryProtectionList: some View {
+        VStack(spacing: 2) {
+            Text("Memory Protections")
+                .fontWeight(.semibold)
+            // With no-break spaces, a line only ends between two names.
+            Text(
+                memoryProtections
+                    .map { $0.name.replacingOccurrences(of: " ", with: "\u{A0}") }
+                    .joined(separator: " · "),
+            )
+            .accessibilityLabel(memoryProtections.map(\.name).joined(separator: ", "))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 320)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("about.memory-protections")
     }
 
     /// The policies, libraries and open source, each opening its Help page: on one line if they all fit, otherwise two

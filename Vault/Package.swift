@@ -217,6 +217,8 @@ let package = Package(
                 .unsafeFlags(["-O3"]),
             ],
         ),
+        // Finds which memory protections are on in the running process, for About. In C, as Swift can't.
+        .target(name: "CMemoryProtections"),
         .testTarget(
             name: "CryptoEngineTests",
             dependencies: ["CryptoEngine", "TestHelpers"],
@@ -226,6 +228,7 @@ let package = Package(
         .target(
             name: "VaultSettings",
             dependencies: [
+                "CMemoryProtections",
                 "FoundationExtensions",
                 "VaultCore",
             ],

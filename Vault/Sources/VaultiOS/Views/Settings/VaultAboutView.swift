@@ -7,10 +7,16 @@ import VaultSettings
 struct VaultAboutView: View {
     @State private var viewModel: SettingsViewModel
     private let appVersionText: String
+    private let memoryProtections: [MemoryProtection]
 
-    init(viewModel: SettingsViewModel, appVersionText: String = Bundle.main.vaultAboutVersionText) {
+    init(
+        viewModel: SettingsViewModel,
+        appVersionText: String = Bundle.main.vaultAboutVersionText,
+        memoryProtections: [MemoryProtection] = MemoryProtection.active,
+    ) {
         self.viewModel = viewModel
         self.appVersionText = appVersionText
+        self.memoryProtections = memoryProtections
     }
 
     var body: some View {
@@ -115,7 +121,7 @@ struct VaultAboutView: View {
     }
 
     /// A plain footnote, worded and styled like the one at the end of GPS's settings, plus its "Open source" line:
-    /// Vault is open source, and GPS isn't. The version sits below it.
+    /// Vault is open source, and GPS isn't. The version sits below it, then the memory protections that are on.
     private var mastheadSection: some View {
         Section {
             VStack(alignment: .center, spacing: 4) {
@@ -124,6 +130,10 @@ struct VaultAboutView: View {
                 Text("Open source")
                 Text(appVersionText)
                     .padding(.top, 12)
+                if !memoryProtections.isEmpty {
+                    memoryProtectionList
+                        .padding(.top, 12)
+                }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -132,6 +142,18 @@ struct VaultAboutView: View {
             .containerRelativeFrame(.horizontal)
             .noListBackground()
         }
+    }
+
+    private var memoryProtectionList: some View {
+        VStack(alignment: .center, spacing: 4) {
+            Text("Memory Protections")
+                .fontWeight(.semibold)
+            ForEach(memoryProtections, id: \.self) { protection in
+                Text(protection.name)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("about.memory-protections")
     }
 }
 

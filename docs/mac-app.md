@@ -137,9 +137,10 @@ always off with the password on (G49), and Show New Codes in QuickType, as there
 [QuickType and AutoFill](#quicktype-and-autofill)).
 
 The Help window (⌘?) has the iOS app's FAQ pages, worded for either device, then the terms of use, the privacy
-policy, the libraries Vault uses and where its source is. The About window has the version, links to those pages,
-Rate Vault on the App Store, which is in the Help menu too and opens Vault's page in the App Store, and the
-other Bad Bundle apps (`BadBundleApps`). The Mac app never asks for a rating itself (G107). Neither window shows
+policy, the libraries Vault uses and where its source is. The About window has the version, the memory
+protections that are on (G101), links to those pages, Rate Vault on the App Store, which is in the Help menu too and
+opens Vault's page in the App Store, and the other Bad Bundle apps (`BadBundleApps`). The Mac app never asks for a
+rating itself (G107). Neither window shows
 anything from the vault, so neither waits for it to be unlocked.
 
 ### Adding and editing items
