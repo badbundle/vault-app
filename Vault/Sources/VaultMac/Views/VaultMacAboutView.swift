@@ -3,11 +3,15 @@ import SwiftUI
 import VaultAppIcon
 import VaultSettings
 
-/// The About window: the app's icon, name and version, its policies and libraries, where its source is, and the
-/// other Bad Bundle apps.
+/// The About window: the app's icon, name and version, its policies and libraries, where its source is, the other Bad
+/// Bundle apps, and the memory protections that are on.
 struct VaultMacAboutView: View {
     /// "Version 2.0 (100016)": the app's, though snapshot tests give a fixed one.
     var version = Self.version
+    /// The ones that are on, though snapshot tests give a fixed list.
+    var memoryProtections = MemoryProtection.active
+    /// Closed until they're wanted, though a snapshot test opens them.
+    @State var isShowingMemoryProtections = false
     var openHelp: (VaultMacHelpPage) -> Void
 
     var body: some View {
@@ -50,9 +54,50 @@ struct VaultMacAboutView: View {
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
+            if !memoryProtections.isEmpty {
+                memoryProtectionList
+            }
         }
         .padding(28)
         .frame(width: 400)
+    }
+
+    /// Behind a chevron, and on as few lines as they fit, rather than one to a line, so the window still fits a small
+    /// screen when they're showing.
+    private var memoryProtectionList: some View {
+        VStack(spacing: 4) {
+            Button {
+                isShowingMemoryProtections.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Memory Protections")
+                    Image(systemName: "chevron.right")
+                        .imageScale(.small)
+                        .rotationEffect(.degrees(isShowingMemoryProtections ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .fontWeight(.semibold)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isShowingMemoryProtections ? Text("Expanded") : Text("Collapsed"))
+
+            if isShowingMemoryProtections {
+                // With no-break spaces, a line only ends between two names.
+                Text(
+                    memoryProtections
+                        .map { $0.name.replacingOccurrences(of: " ", with: "\u{A0}") }
+                        .joined(separator: " · "),
+                )
+                .accessibilityLabel(memoryProtections.map(\.name).joined(separator: ", "))
+                .accessibilityIdentifier("about.memory-protections")
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 320)
     }
 
     /// The policies, libraries and open source, each opening its Help page: on one line if they all fit, otherwise two

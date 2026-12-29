@@ -45,6 +45,29 @@ struct MacAppLaunchTests {
         }
     }
 
+    /// The memory protections About lists (`MemoryProtection`) are found in the app itself, signed as it ships: every one
+    /// its entitlements and its slice give it, and those that need the hardware only where this Mac's chip has it (G101).
+    ///
+    /// Only the package can see the functions that find them, so these tests look them up by name.
+    @Test(arguments: [
+        ("vault_pointer_authentication_is_on", true),
+        ("vault_hardened_heap_is_on", true),
+        ("vault_read_only_platform_memory_is_on", true),
+        ("vault_memory_tagging_is_on", chipHas("FEAT_MTE4")),
+    ])
+    func memoryProtection_isFoundWhereTheAppAndTheChipHaveIt(function: String, isExpected: Bool) throws {
+        #expect(try Self.isMemoryProtectionOn(function) == isExpected)
+    }
+
+    /// It also needs the `arm64e.x1` slice, which a debug build doesn't always have, so a chip that has it isn't enough
+    /// to expect it.
+    @Test
+    func checkedPointerArithmetic_isNotFoundWhereTheChipLacksIt() throws {
+        let isOn = try Self.isMemoryProtectionOn("vault_checked_pointer_arithmetic_is_on")
+
+        #expect(!isOn || Self.chipHas("FEAT_CPA2"))
+    }
+
     /// Nothing from Vault is offered to Handoff, the Services menu, URL schemes, documents or AppleScript, and the
     /// app has no way in but its AutoFill extension: no XPC services or login items. Its widget extension only reads
     /// the codes the app hands it (G98).
@@ -153,6 +176,20 @@ struct MacAppLaunchTests {
         ) == errSecSuccess)
         let signing = try #require(information as? [String: Any])
         return try #require(signing[kSecCodeInfoEntitlementsDict as String] as? [String: Any])
+    }
+
+    /// What one of the functions in `CMemoryProtections` finds in the app.
+    private static func isMemoryProtectionOn(_ function: String) throws -> Bool {
+        let everyImage = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        let symbol = try #require(dlsym(everyImage, function))
+        return unsafeBitCast(symbol, to: (@convention(c) () -> Bool).self)()
+    }
+
+    /// Whether this Mac's chip has an Arm feature, such as `FEAT_MTE4`.
+    private nonisolated static func chipHas(_ feature: String) -> Bool {
+        var value: Int32 = 0
+        var size = MemoryLayout.size(ofValue: value)
+        return sysctlbyname("hw.optional.arm.\(feature)", &value, &size, nil, 0) == 0 && value == 1
     }
 
     /// The main window, once the app has put it on screen.
