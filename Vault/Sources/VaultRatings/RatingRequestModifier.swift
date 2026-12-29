@@ -1,24 +1,23 @@
 import StoreKit
 import SwiftUI
-import VaultSettings
 
 extension EnvironmentValues {
     /// Whether Vault may ask for a rating. `nil` never asks, as in previews, tests and the extensions.
-    @Entry var ratingRequestPolicy: RatingRequestPolicy?
+    @Entry public var ratingRequestPolicy: RatingRequestPolicy?
 }
 
 extension View {
-    /// Asks for a rating with Apple's prompt, a moment after `succeeded` becomes true, if the policy allows it.
+    /// Asks for a rating with Apple's prompt, a while after `isReached` becomes true, if the policy allows it.
     ///
-    /// For the end of something that went well and took some care, such as saving a backup. Leaving the screen within
-    /// that moment asks nothing.
-    func asksForRating(after succeeded: Bool) -> some View {
-        modifier(RatingRequestModifier(succeeded: succeeded))
+    /// For the end of something that went well, such as saving a backup or closing an item, so asking interrupts
+    /// nothing. Leaving the screen, or `isReached` becoming false, before then asks nothing.
+    public func asksForRating(when isReached: Bool) -> some View {
+        modifier(RatingRequestModifier(isReached: isReached))
     }
 }
 
 private struct RatingRequestModifier: ViewModifier {
-    let succeeded: Bool
+    let isReached: Bool
     @Environment(\.requestReview) private var requestReview
     @Environment(\.ratingRequestPolicy) private var policy
 
@@ -26,8 +25,8 @@ private struct RatingRequestModifier: ViewModifier {
     private static let delay: Duration = .seconds(2)
 
     func body(content: Content) -> some View {
-        content.task(id: succeeded) {
-            guard succeeded, policy != nil else { return }
+        content.task(id: isReached) {
+            guard isReached, policy != nil else { return }
             try? await Task.sleep(for: Self.delay)
             guard !Task.isCancelled, let policy, policy.shouldAsk() else { return }
             requestReview()

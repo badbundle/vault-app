@@ -82,6 +82,7 @@ let package = Package(
             name: "VaultiOS",
             dependencies: [
                 "VaultFeed",
+                "VaultRatings",
                 "VaultSettings",
                 "VaultiOSShared",
                 "VaultAppIcon",
@@ -104,6 +105,7 @@ let package = Package(
                 "VaultAppIcon",
                 "VaultCore",
                 "VaultFeed",
+                "VaultRatings",
                 "VaultSettings",
                 "TestHelpers",
             ],
@@ -241,6 +243,19 @@ let package = Package(
         .testTarget(
             name: "VaultSettingsTests",
             dependencies: ["VaultSettings", "TestHelpers"],
+            swiftSettings: swiftSettings,
+            plugins: testTargetPlugins,
+        ),
+        // When Vault may ask for a rating with Apple's prompt, and asking for one.
+        .target(
+            name: "VaultRatings",
+            dependencies: ["VaultCore"],
+            swiftSettings: swiftSettings,
+            plugins: targetPlugins,
+        ),
+        .testTarget(
+            name: "VaultRatingsTests",
+            dependencies: ["VaultRatings", "VaultCore", "TestHelpers"],
             swiftSettings: swiftSettings,
             plugins: testTargetPlugins,
         ),

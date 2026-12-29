@@ -32,6 +32,7 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
     /// Whether the editor is shown in place of the page, as the item was being edited from the start.
     @State private var isEditorOnly: Bool
     @State private var isError = false
+    @Environment(\.itemShown) private var itemShown
 
     init(
         viewModel: ChildViewModel,
@@ -86,6 +87,11 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
             // Saved or cancelled, with no page to go back to. A new item says it's finished itself.
             if isEditorOnly, !isInEditMode, !viewModel.isInitialCreation {
                 dismiss()
+            }
+        }
+        .onChange(of: viewModel.isLocked, initial: true) { _, isLocked in
+            if !isLocked, !viewModel.isInitialCreation {
+                itemShown?()
             }
         }
     }

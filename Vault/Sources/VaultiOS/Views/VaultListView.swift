@@ -1,6 +1,7 @@
 import Combine
 import SwiftUI
 import VaultFeed
+import VaultRatings
 import VaultSettings
 
 @MainActor
@@ -34,6 +35,9 @@ struct VaultListView<
     @State private var vaultItemFeedState = VaultItemFeedState()
     @State private var modal: Modal?
     @State private var navigationPath = NavigationPath()
+    /// The item the user has open, or has just closed, to ask for a rating a moment after.
+    @State private var itemVisit = ItemVisit()
+    @State private var itemShownID = UUID()
     @Environment(\.scenePhase) private var scenePhase
 
     enum Modal: Hashable, IdentifiableSelf {
@@ -75,6 +79,7 @@ struct VaultListView<
                 }
                 // An item's page, filling a window held open like a book, is kept to one page of it.
                 .keepsToOnePageOfTheCrease()
+                .environment(\.itemShown, ItemShownAction(id: itemShownID) { itemVisit.didShowItem() })
             case let .creatingItem(item):
                 // Choosing the kind of item is the sheet's first step, unless it was chosen already.
                 NavigationStack(path: $navigationPath) {
@@ -92,15 +97,23 @@ struct VaultListView<
             let item = vaultItemEncryptedPayload.decryptedItem
             modal = .detail(item.id, item, vaultItemEncryptedPayload.encryptionKey)
         })
-        .onChange(of: modal) { _, newValue in
+        .onChange(of: modal) { oldValue, newValue in
             // When the detail modal is dismissed, exit editing mode.
             if newValue == nil {
                 vaultItemFeedState.isEditing = false
+                itemVisit.didClose(wentWell: isGoodMomentToAskForRating(afterClosing: oldValue))
+            } else {
+                itemVisit.didMoveOn()
             }
         }
         .onChange(of: scenePhase) { _, newValue in
             viewGenerator.scenePhaseDidChange(to: newValue)
+            if newValue != .active {
+                // Coming back is for something else, perhaps in a hurry, so it's too late to ask.
+                itemVisit.didMoveOn()
+            }
         }
+        .asksForRating(when: itemVisit.isFinished)
         .onAppear {
             viewGenerator.didAppear()
             openPendingItemDetailIfPossible()
@@ -111,6 +124,12 @@ struct VaultListView<
         .onChange(of: dataModel.items.map(\.id)) { _, _ in
             openPendingItemDetailIfPossible()
         }
+    }
+
+    /// Not after deleting the item, nor while the feed says that some of the vault couldn't be read.
+    private func isGoodMomentToAskForRating(afterClosing modal: Modal?) -> Bool {
+        guard case let .detail(id, _, _) = modal else { return false }
+        return dataModel.code(id: id) != nil && dataModel.unreadableRecords == nil
     }
 
     func interactableViewGenerator()

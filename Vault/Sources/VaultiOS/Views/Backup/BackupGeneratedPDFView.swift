@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 import VaultBackup
 import VaultFeed
+import VaultRatings
 
 /// Step two of a PDF backup: save the PDF that was just created.
 struct BackupGeneratedPDFView: View {
@@ -90,7 +91,7 @@ struct BackupSavePDFView: View {
         .sensoryFeedback(.success, trigger: viewModel.isSaved) { _, isSaved in
             isSaved
         }
-        .asksForRating(after: viewModel.isSaved)
+        .asksForRating(when: viewModel.isSaved)
         .fullScreenCover(item: Binding(
             get: { selectedPageIndex.map { PDFPageSelection(
                 index: $0,

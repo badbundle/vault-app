@@ -4,6 +4,7 @@ import FoundationExtensions
 import SwiftUI
 import VaultBackup
 import VaultFeed
+import VaultRatings
 
 /// Checks that a backup opens with its password, without restoring it: choose its PDF or scan its QR codes, then
 /// enter its password.
@@ -44,7 +45,7 @@ struct BackupCheckView: View {
         .sensoryFeedback(.success, trigger: viewModel.state) { _, newValue in
             newValue.isOpened
         }
-        .asksForRating(after: viewModel.state.isOpened)
+        .asksForRating(when: viewModel.state.isOpened)
         .sheet(item: $modal, onDismiss: { viewModel.cancelPasswordEntry() }, content: { item in
             switch item {
             case let .enterPassword(encryptedVault):
