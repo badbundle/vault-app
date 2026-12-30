@@ -62,6 +62,9 @@ enum VaultMacRoot {
 
     static let fileManager: FileManager = .default
 
+    /// A site's setup link that was opened in Vault, until it's shown (G119).
+    static let setupLinks = SetupLinkInbox()
+
     /// Every copy Vault makes goes through here (G50).
     static let pasteboard = VaultMacPasteboard(system: NSPasteboardSystemPasteboard(), localSettings: localSettings)
 
@@ -553,7 +556,11 @@ enum VaultMacRoot {
         widgetCopies.start()
         // The screenshots open the lock themselves, and stay open whichever app is in front.
         if !isTakingScreenshots {
-            lockTriggers = VaultMacLockTriggers(appLock: appLockService, authentication: deviceAuthenticationService)
+            lockTriggers = VaultMacLockTriggers(
+                appLock: appLockService,
+                authentication: deviceAuthenticationService,
+                didLeave: { setupLinks.drop() },
+            )
         }
         let windowPrivacy = VaultMacWindowPrivacy(localSettings: localSettings, appLock: appLockService)
         windowPrivacy.start(windows: NSApplication.shared.windows)

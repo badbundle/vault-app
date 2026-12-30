@@ -20,6 +20,21 @@ struct VaultMacEditorSnapshotTests {
         )
     }
 
+    /// Filled in from a site's setup link, for the user to check and save (G119).
+    @Test
+    func newCodeFromLink() throws {
+        let view = try sheet(.newCodeFromLink(OTPAuthCode(
+            type: .totp(period: 30),
+            data: .init(
+                secret: .base32EncodedString("JBSWY3DPEHPK3PXP"),
+                accountName: "ada@example.com",
+                issuer: "Example",
+            ),
+        )))
+
+        assertSnapshot(of: view, as: .macWindow(width: 520, height: 620))
+    }
+
     @Test
     func newNote() throws {
         let view = try sheet(.newNote)

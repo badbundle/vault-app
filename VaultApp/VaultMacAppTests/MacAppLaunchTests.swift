@@ -68,13 +68,13 @@ struct MacAppLaunchTests {
         #expect(!isOn || Self.chipHas("FEAT_CPA2"))
     }
 
-    /// Nothing from Vault is offered to Handoff, the Services menu, URL schemes, documents or AppleScript, and the
-    /// app has no way in but its AutoFill extension: no XPC services or login items. Its widget extension only reads
-    /// the codes the app hands it (G98).
+    /// Nothing from Vault is offered to Handoff, the Services menu, documents or AppleScript, and the app has no way in
+    /// but its AutoFill extension: no XPC services or login items. Its widget extension only reads the codes the app
+    /// hands it (G98), and its one URL scheme only fills in a new code (`app_opensOnlySetupLinks`).
     @Test
     func app_hasNoWayInFromOutside() throws {
         for key in [
-            "NSUserActivityTypes", "NSServices", "CFBundleURLTypes", "CFBundleDocumentTypes", "NSAppleScriptEnabled",
+            "NSUserActivityTypes", "NSServices", "CFBundleDocumentTypes", "NSAppleScriptEnabled",
             "OSAScriptingDefinition", "UTExportedTypeDeclarations", "UTImportedTypeDeclarations",
         ] {
             #expect(Bundle.main.object(forInfoDictionaryKey: key) == nil, "\(key)")
@@ -88,6 +88,14 @@ struct MacAppLaunchTests {
         for folder in ["XPCServices", "Library/LoginItems"] {
             #expect(!FileManager.default.fileExists(atPath: contents.appending(path: folder).path), "\(folder)")
         }
+    }
+
+    /// A site's setup link, which only ever fills in a new code for the user to save (G119), and no other link.
+    @Test
+    func app_opensOnlySetupLinks() throws {
+        let types = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
+
+        #expect(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] } == ["otpauth"])
     }
 
     /// The AutoFill extension offers one-time codes and nothing else.

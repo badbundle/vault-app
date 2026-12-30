@@ -71,6 +71,27 @@ struct VaultMacLockTriggersTests {
         #expect(env.appLock.isLocked)
     }
 
+    /// Before the delay has passed, and while Vault is still locked, so a setup link that's waiting for the user to
+    /// unlock is dropped (G119).
+    @Test(arguments: [true, false])
+    func leavingTheApp_saysTheUserLeftStraightAway(unlocked: Bool) async throws {
+        let env = try await Environment(delay: .fifteenMinutes, unlocked: unlocked)
+        #expect(env.leaving.times == 0)
+
+        env.application.post(name: NSApplication.didResignActiveNotification, object: nil)
+
+        #expect(env.leaving.times == 1)
+    }
+
+    @Test
+    func theMacLocking_saysTheUserLeft() async throws {
+        let env = try await Environment(delay: .fifteenMinutes)
+
+        env.workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+
+        #expect(env.leaving.times == 1)
+    }
+
     @Test
     func leavingTheApp_withADelay_locksOnceItsPassedWhileStillAway() async throws {
         let env = try await Environment(delay: .oneMinute)
@@ -226,6 +247,12 @@ struct VaultMacLockTriggersTests {
         let application = NotificationCenter()
         let front = Front()
         let sleeps = Sleeps()
+        let leaving = Leaving()
+
+        /// Counts the times the user left.
+        final class Leaving {
+            var times = 0
+        }
 
         /// The app in front, as Vault stops being the active app.
         final class Front {
@@ -253,6 +280,7 @@ struct VaultMacLockTriggersTests {
             }
             let sleeps = sleeps
             let front = front
+            let leaving = leaving
             triggers = VaultMacLockTriggers(
                 appLock: appLock,
                 authentication: authentication,
@@ -260,6 +288,7 @@ struct VaultMacLockTriggersTests {
                 workspaceCenter: workspace,
                 applicationCenter: application,
                 frontApplication: { front.application },
+                didLeave: { leaving.times += 1 },
                 sleep: { try await sleeps.sleep(for: $0) },
             )
         }

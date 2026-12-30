@@ -7,6 +7,8 @@ import VaultSettings
 /// written copy of one.
 enum VaultMacEditorRequest: Identifiable {
     case newCode
+    /// A new code, filled in from a site's setup link.
+    case newCodeFromLink(OTPAuthCode)
     case newNote
     case newRecoveryPhrase
     case newPrivateKey
@@ -19,6 +21,7 @@ enum VaultMacEditorRequest: Identifiable {
     var id: String {
         switch self {
         case .newCode: "new-code"
+        case .newCodeFromLink: "new-code-from-link"
         case .newNote: "new-note"
         case .newRecoveryPhrase: "new-recovery-phrase"
         case .newPrivateKey: "new-private-key"
@@ -69,6 +72,15 @@ struct VaultMacEditorSheet: View {
         case .newCode:
             VaultMacCodeEditor(
                 viewModel: .init(mode: .creating(defaults: defaults), dataModel: dataModel, editor: adapter),
+                close: close,
+            )
+        case let .newCodeFromLink(code):
+            VaultMacCodeEditor(
+                viewModel: .init(
+                    mode: .creating(initialCode: code, defaults: defaults),
+                    dataModel: dataModel,
+                    editor: adapter,
+                ),
                 close: close,
             )
         case let .editCode(code, metadata):

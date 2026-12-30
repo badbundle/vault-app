@@ -39,6 +39,7 @@ struct VaultMacRootView: View {
                     localSettings: VaultMacRoot.localSettings,
                     authentication: VaultMacRoot.deviceAuthenticationService,
                     keyDeriverFactory: VaultMacRoot.vaultKeyDeriverFactory,
+                    setupLinks: VaultMacRoot.setupLinks,
                 )
                 .environment(\.vaultMacItemPreviews, .live)
                 .environment(\.vaultMacClock, VaultMacRoot.clock)
@@ -52,6 +53,11 @@ struct VaultMacRootView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 480)
+        // Out here to be heard while Vault is locked: a link waits until it's unlocked. Any web page can open one, so
+        // it's only kept in memory, and never logged.
+        .onOpenURL { url in
+            VaultMacRoot.setupLinks.open(url, appLock: appLock)
+        }
         #if DEBUG
         .task {
             await VaultMacScreenshotMode.run(openSettings: openSettings)

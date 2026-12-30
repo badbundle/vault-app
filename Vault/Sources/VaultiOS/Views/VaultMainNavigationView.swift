@@ -14,6 +14,8 @@ struct VaultMainNavigationView: View {
     /// view again on every unlock, and a policy of its own would ask again after each (G107).
     let ratingRequestPolicy: RatingRequestPolicy?
     @Binding var pendingOpenItemDetail: Identifier<VaultItem>?
+    /// Site's setup links to show, or `nil` while there's something else to show first.
+    var setupLinks: SetupLinkInbox?
     @Environment(\.presentToast) private var presentToast
 
     @Environment(\.scenePhase) private var scenePhase
@@ -39,6 +41,7 @@ struct VaultMainNavigationView: View {
         vaultDataModel: VaultDataModel,
         injector: VaultInjector,
         pendingOpenItemDetail: Binding<Identifier<VaultItem>?> = .constant(nil),
+        setupLinks: SetupLinkInbox? = nil,
         initialSelection: SidebarItem? = .items,
         ratingRequestPolicy: RatingRequestPolicy? = nil,
     ) {
@@ -48,6 +51,7 @@ struct VaultMainNavigationView: View {
         _vaultDataModel = State(initialValue: vaultDataModel)
         _injector = State(initialValue: injector)
         _pendingOpenItemDetail = pendingOpenItemDetail
+        self.setupLinks = setupLinks
         _selectedView = State(initialValue: initialSelection)
         self.ratingRequestPolicy = ratingRequestPolicy
     }
@@ -105,6 +109,7 @@ struct VaultMainNavigationView: View {
                     copyActionHandler: VaultRoot.vaultItemCopyHandler,
                     previewActionHandler: VaultRoot.vaultItemPreviewActionHandler,
                     pendingOpenItemDetail: $pendingOpenItemDetail,
+                    setupLinks: setupLinks,
                 )
                 .navigationBarTitleDisplayMode(.inline)
             case .tags:
@@ -160,6 +165,11 @@ struct VaultMainNavigationView: View {
         .environment(\.newItemDefaults, localSettings.state.newItemDefaults)
         .onChange(of: pendingOpenItemDetail) { _, newValue in
             if newValue != nil {
+                selectedView = .items
+            }
+        }
+        .onChange(of: setupLinks?.ready, initial: true) { _, link in
+            if link != nil {
                 selectedView = .items
             }
         }

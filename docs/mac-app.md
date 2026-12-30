@@ -31,7 +31,8 @@ Bradley's, on VAULT-101 (2026-09-29):
    and its AutoFill extension can open it. Its widgets only show the codes the unlocked app hands them (decision 9).
    There are no XPC services, no URL schemes or App Intents that read items (the widget's own read only those codes,
    and aren't offered to Shortcuts or Spotlight), no AppleScript, no Services, no Shortcuts actions, no Spotlight or
-   Quick Look extensions, and no files outside the App Group's container.
+   Quick Look extensions, and no files outside the App Group's container. The one URL scheme, `otpauth`, only fills in
+   a new code from a site's setup link, for the user to save (VAULT-179, G119).
 
 Following from those, and from the manifesto:
 
@@ -173,6 +174,10 @@ Check a Written Copy, on a recovery phrase's page or a private key's, opens a sh
 `WrittenCopyCheckViewModel`: what the user's copy says is typed into a field whose Cut and Copy do nothing, and the
 sheet says where it's different. It closes, and forgets what was typed, once Vault isn't the active app, as the item's
 page locks then (G118).
+
+A site's setup link (`otpauth://`) opens the new code's editor, filled in, as reading its QR code would. While Vault is
+locked it waits in memory until the user unlocks, and it's dropped if they switch to another app first. While an item is
+being edited, the link is ignored and the sheet says so (G119).
 
 ## Each iOS protection on the Mac
 
@@ -483,7 +488,7 @@ Mac's password is always on, and its widget extension never opens the vault: it 
   copies: once the Clear Clipboard time has passed since it was copied, or when Vault locks or quits, unless something
   else was copied since (`VaultMacWidgetCopies`). Any process can post the notification, but that only has the app
   look for a note, which only the app and the widget extension can write.
-- **No links.** The Mac app has no URL scheme (decision 2), so clicking a widget anywhere but its code opens Vault, as
+- **No links.** The Mac app has no URL scheme for its items (decision 2), so clicking a widget anywhere but its code opens Vault, as
   any widget does, and the widget's actions aren't offered to Shortcuts or Spotlight (`isDiscoverable`).
 
 Vault is unlocked only while it's the active app, unless Require Unlock has a delay (see [Locking](#locking)), so a
@@ -624,7 +629,8 @@ is only the app's and the AutoFill extension's, and the widget extension has no 
 
 ### Info.plist
 
-No `CFBundleURLTypes`, `NSServices`, `NSAppleScriptEnabled`, `NSUserActivityTypes` or document types.
+No `NSServices`, `NSAppleScriptEnabled`, `NSUserActivityTypes` or document types. `CFBundleURLTypes` has only
+`otpauth`, for a site's setup links (G119).
 `ITSAppUsesNonExemptEncryption` is `NO`, as on iOS: all encryption is CryptoKit, on the Mac too
 ([`docs/export-compliance.md`](./export-compliance.md)). `LSApplicationCategoryType` is Utilities.
 
@@ -860,7 +866,8 @@ Seven read-only reviews checked the Mac app against the manifesto, the security 
 the password, the vault file and keychain, the clipboard and text, windows and capture, backups and transfer, AutoFill,
 and the sandbox. What they found was fixed, or is under Accepted limits in `docs/security-model.md` with its reason.
 They found no way in from outside the app and its extension: no XPC services, URL schemes, App Intents, AppleScript,
-Services, Handoff, Spotlight, network or files outside the App Group.
+Services, Handoff, Spotlight, network or files outside the App Group. VAULT-179 has since added the `otpauth` scheme,
+which only fills in a new code (G119).
 
 Hands on, on the Mac Studio: Terminal can't list Vault's App Group container ("Operation not permitted"), as macOS
 keeps other apps out of a group container unless the user allows them, and the data protection keychain's items
