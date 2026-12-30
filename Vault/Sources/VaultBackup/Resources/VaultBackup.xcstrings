@@ -1,6 +1,21 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "1. Get another sheet of set %@, and a Vault backup, printed or as a PDF." : {
+      "extractionState" : "manual"
+    },
+    "2. In Vault, choose Backups, then Restore, and open the backup." : {
+      "extractionState" : "manual"
+    },
+    "3. When it asks for the password, choose Use Split Backup and scan both sheets." : {
+      "extractionState" : "manual"
+    },
+    "Any two of the three sheets open a Vault backup, in place of typing its password." : {
+      "extractionState" : "manual"
+    },
+    "Both QR codes are the same. Scan either one." : {
+      "extractionState" : "manual"
+    },
     "Created %@" : {
       "extractionState" : "manual"
     },
@@ -10,13 +25,37 @@
     "Every copy of this backup has the same seal. When Vault checks or restores it, the seal it shows should match." : {
       "extractionState" : "manual"
     },
+    "Keep each sheet in a different place. Anyone with two of them can read the backup password, and the private note if there is one." : {
+      "extractionState" : "manual"
+    },
+    "Keep it safe" : {
+      "extractionState" : "manual"
+    },
     "Page %lld of %lld" : {
+      "extractionState" : "manual"
+    },
+    "Recovery phrases, private keys and notes with a password of their own stay locked after a backup is opened. They need those passwords too." : {
       "extractionState" : "manual"
     },
     "Seal %@" : {
       "extractionState" : "manual"
     },
     "Sealed Vault Export" : {
+      "extractionState" : "manual"
+    },
+    "Set %@" : {
+      "extractionState" : "manual"
+    },
+    "Split Backup, sheet %lld of 3" : {
+      "extractionState" : "manual"
+    },
+    "These sheets open backups made with the backup password that was set when they were made, and no others." : {
+      "extractionState" : "manual"
+    },
+    "This sheet isn't a backup, and does nothing on its own." : {
+      "extractionState" : "manual"
+    },
+    "To open a backup" : {
       "extractionState" : "manual"
     },
     "Your backup is contained within the following QR codes in an encrypted format. To import this backup, you should open the Vault app and scan every code during the import. In this export, there are %lld QR codes." : {

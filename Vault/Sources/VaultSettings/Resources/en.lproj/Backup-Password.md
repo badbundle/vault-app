@@ -26,6 +26,8 @@ Like the App Lock Password, it has to be at least 8 characters, and not only num
 
 ## What if I forget it?
 
-There is **no way to recover** a forgotten backup password, and backups made with it can't be restored without it.
+Two sheets of a **Split Backup** open the backups made with it, if you printed one while you still knew it. It's in Backups, once a backup password is set.
+
+Without one, there is **no way to recover** a forgotten backup password, and backups made with it can't be restored.
 
 If you forget your password but still have this device, set a new one and create a fresh backup straight away.

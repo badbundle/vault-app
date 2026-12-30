@@ -46,6 +46,22 @@ struct VaultMacBackupsDetail: View {
                 VaultMacCheckPage(services: services)
             case .password:
                 VaultMacBackupPasswordPage(services: services, isShowingPasswordSheet: $isShowingPasswordSheet)
+            case .splitBackup:
+                VaultMacSplitBackupPage(
+                    viewModel: SplitBackupCreateViewModel(
+                        dataModel: services.dataModel,
+                        authenticationService: services.authentication,
+                        keyDeriverFactory: services.keyDeriverFactory,
+                        clock: services.clock,
+                        paperSize: BackupCreatePDFViewModel.splitBackupSize(defaults: services.defaults),
+                        files: SplitBackupTemporaryFiles(
+                            fileManager: services.fileManager,
+                            directory: services.fileManager.temporaryDirectory,
+                        ),
+                    ),
+                    hasBackupPassword: services.dataModel.backupPasswordStatus.isSet,
+                    setUpPassword: { isShowingPasswordSheet = true },
+                )
             case nil:
                 ContentUnavailableView("Backups", systemImage: "externaldrive")
             }

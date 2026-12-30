@@ -272,6 +272,12 @@ struct VaultMacBackupDecryptView: View {
     var cancel: () -> Void
 
     @State private var decryption: Task<Void, Never>?
+    @State private var splitBackupHandler: PresentedSplitBackup?
+
+    private struct PresentedSplitBackup: Identifiable {
+        let id = UUID()
+        let handler = SplitBackupScanningHandler()
+    }
 
     var body: some View {
         Form {
@@ -282,12 +288,21 @@ struct VaultMacBackupDecryptView: View {
                 )
             }
             Section {
-                VaultMacSecureField(
-                    "Backup Password",
-                    text: $viewModel.enteredPassword,
-                    identifier: "backups.import.password",
-                )
-                .disabled(viewModel.isDecrypting)
+                if let splitBackup = viewModel.splitBackup {
+                    splitBackupRows(note: splitBackup.note)
+                } else {
+                    VaultMacSecureField(
+                        "Backup Password",
+                        text: $viewModel.enteredPassword,
+                        identifier: "backups.import.password",
+                    )
+                    .disabled(viewModel.isDecrypting)
+                    Button("Use Split Backup…") {
+                        splitBackupHandler = PresentedSplitBackup()
+                    }
+                    .disabled(viewModel.isDecrypting)
+                    .accessibilityIdentifier("backups.import.use-split-backup")
+                }
                 HStack {
                     if viewModel.isDecrypting {
                         ProgressView()
@@ -315,7 +330,9 @@ struct VaultMacBackupDecryptView: View {
                         .foregroundStyle(.red)
                         .accessibilityIdentifier("backups.import.password-error")
                 } else {
-                    Text("Enter the password this backup was made with.")
+                    Text(viewModel.splitBackup == nil
+                        ? "Enter the password this backup was made with."
+                        : "The password is on the two sheets you chose.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -323,6 +340,35 @@ struct VaultMacBackupDecryptView: View {
         }
         .formStyle(.grouped)
         .onDisappear { decryption?.cancel() }
+        .sheet(item: $splitBackupHandler) { presented in
+            VaultMacSplitBackupReader(
+                handler: presented.handler,
+                didRead: { contents in
+                    viewModel.useSplitBackup(contents)
+                    splitBackupHandler = nil
+                },
+                cancel: { splitBackupHandler = nil },
+            )
+        }
+    }
+
+    /// The note is shown, as it's there to be read by whoever has two sheets. The password isn't.
+    @ViewBuilder
+    private func splitBackupRows(note: String) -> some View {
+        LabeledContent("Backup Password", value: "From Split Backup")
+        if note.isNotEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Private Note")
+                    .font(.headline)
+                Text(note)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        Button("Type the Password Instead") {
+            viewModel.stopUsingSplitBackup()
+        }
+        .disabled(viewModel.isDecrypting)
     }
 
     private func decrypt() {

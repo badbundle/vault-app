@@ -92,7 +92,7 @@ One main window, as Passwords has. Opening another isn't offered (no ⌘N for wi
   while the whole search is their passphrase (G8), and a killphrase deletes its item at once, without saying so (G1,
   G2).
 - **Backups:** the same page as on iOS, in the window's content area: the backup password, Keep a Backup, Move to
-  Another Device, Auto-Backup, Restore and Check a Backup.
+  Another Device, Auto-Backup, Restore, Check a Backup and Split Backup.
 
 While Vault is locked, every window shows only the lock screen. Sheets are closed, and each of the Settings window's tabs shows
 that Vault is locked, with a button that brings the main window forward to unlock it.
@@ -531,6 +531,10 @@ is in the detail column.
   app with no import open. An empty vault imports; otherwise Merge or Replace, as on iOS.
 - **Check a Backup** reads a PDF the user picks and asks for its password, as Restore does, then says only that it
   opens (G106). It changes nothing, so it doesn't ask for Touch ID or the Mac's password first.
+- **Split Backup** makes the three sheets as on iOS, and needs the backup password typed after Touch ID or the Mac's
+  password (G116). Each sheet is printed, or saved through `NSSavePanel`, on its own, with no temporary file of
+  Vault's. To open a backup with two, Use Split Backup reads pictures or PDFs of them the user picks, as the Mac app
+  doesn't use the camera (G90).
 - **Adding a code** can also read a QR code from an image file the user picks, with Vision's barcode detection.
 
 ## Packaging

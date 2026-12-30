@@ -40,8 +40,8 @@ struct BackupImportFlowView: View {
                         keyDeriverFactory: injector.vaultKeyDeriverFactory,
                         encryptedVaultDecoder: injector.encryptedVaultDecoder,
                         decryptedVaultSubject: decryptedVaultSubject,
-                    ))
-                    .navigationBarTitleDisplayMode(.inline)
+                    ), intervalTimer: injector.intervalTimer)
+                        .navigationBarTitleDisplayMode(.inline)
                 }
             case .cameraScanning:
                 NavigationStack {

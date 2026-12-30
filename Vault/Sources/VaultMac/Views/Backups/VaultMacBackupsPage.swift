@@ -12,6 +12,7 @@ enum VaultMacBackupsPage: String, CaseIterable, Identifiable {
     case restore
     case check
     case password
+    case splitBackup
 
     var id: Self {
         self
@@ -25,6 +26,7 @@ enum VaultMacBackupsPage: String, CaseIterable, Identifiable {
         case .restore: "Restore"
         case .check: "Check a Backup"
         case .password: "Backup Password"
+        case .splitBackup: "Split Backup"
         }
     }
 
@@ -36,6 +38,7 @@ enum VaultMacBackupsPage: String, CaseIterable, Identifiable {
         case .restore: "square.and.arrow.down"
         case .check: "doc.text.magnifyingglass"
         case .password: "lock.shield"
+        case .splitBackup: "square.split.1x2"
         }
     }
 }

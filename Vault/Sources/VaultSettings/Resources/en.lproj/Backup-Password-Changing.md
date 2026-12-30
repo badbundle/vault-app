@@ -11,3 +11,8 @@ Restoring a backup always asks for the password that was set when it was made, e
 Yes. Create a new backup straight after changing your password, so your latest copy opens with the password you'll remember.
 
 If you changed your password because the old one might have been exposed, remember that older backups are still protected only by the old password. Consider deleting them from wherever you keep them, including earlier automatic backups in their folder.
+
+## What about my Split Backup?
+
+Sheets you've already made hold the old password, so they still open the backups made with it, and nothing newer. Make a new set for your new password.
+If the old password might have been exposed, destroy the old sheets too, as well as the backups they open.

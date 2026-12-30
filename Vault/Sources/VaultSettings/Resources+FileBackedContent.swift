@@ -35,6 +35,13 @@ public final class FAQBackupsSecurityFileContent: FileBackedContent {
     public init() {}
 }
 
+public final class FAQSplitBackupFileContent: FileBackedContent {
+    public let fileName: String = "FAQ-Split-Backup"
+    public let fileExtension: String = "md"
+
+    public init() {}
+}
+
 public final class BackupPasswordFileContent: FileBackedContent {
     public let fileName: String = "Backup-Password"
     public let fileExtension: String = "md"

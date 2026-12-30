@@ -300,6 +300,12 @@ struct BackupKeyChangeView: View {
                     detail: "Backups made before now still need the password that was set when they were made.",
                     systemImage: "clock.arrow.circlepath",
                 )
+                // Always said, as Vault keeps no record of whether any sheets were made.
+                successNote(
+                    title: "Split Backup sheets keep theirs too",
+                    detail: "Any you've printed still open those older backups, and won't open new ones. Make a new set for those.",
+                    systemImage: "square.split.1x2",
+                )
             }
         }
     }

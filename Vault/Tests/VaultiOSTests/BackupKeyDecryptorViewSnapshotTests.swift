@@ -15,7 +15,7 @@ final class BackupKeyDecryptorViewSnapshotTests {
     @Test
     func layout() async {
         await snapshotScenarios {
-            BackupKeyDecryptorView(viewModel: makeViewModel())
+            makeView(makeViewModel())
         }
     }
 
@@ -31,7 +31,7 @@ final class BackupKeyDecryptorViewSnapshotTests {
                 await Task.yield()
             }
 
-            snapshot(BackupKeyDecryptorView(viewModel: viewModel))
+            snapshot(makeView(viewModel))
 
             decryption.cancel()
             deriver.release()
@@ -52,7 +52,35 @@ final class BackupKeyDecryptorViewSnapshotTests {
             await viewModel.attemptDecryption()
             #expect(viewModel.decryptionKeyState.isError)
 
-            return BackupKeyDecryptorView(viewModel: viewModel)
+            return makeView(viewModel)
+        }
+    }
+
+    /// With two sheets scanned, their set stands in for the password field, and the note on them shows.
+    @Test
+    func layoutSplitBackup() async {
+        await snapshotScenarios {
+            let viewModel = makeViewModel()
+            viewModel.useSplitBackup(SplitBackupContents(
+                password: "password",
+                note: "The password for the recovery phrase is in the blue notebook.",
+            ))
+            return makeView(viewModel)
+        }
+    }
+
+    /// Sheets made with another backup password say so, and can be put aside to type the password.
+    @Test
+    func layoutSplitBackupForAnotherPassword() async {
+        await snapshotScenarios {
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
+            let viewModel = makeViewModel(decoder: decoder)
+            viewModel.useSplitBackup(SplitBackupContents(password: "the old one"))
+            await viewModel.attemptDecryption()
+            #expect(viewModel.decryptionKeyState.isError)
+
+            return makeView(viewModel)
         }
     }
 }
@@ -60,6 +88,10 @@ final class BackupKeyDecryptorViewSnapshotTests {
 // MARK: - Helpers
 
 extension BackupKeyDecryptorViewSnapshotTests {
+    private func makeView(_ viewModel: BackupKeyDecryptorViewModel) -> some View {
+        BackupKeyDecryptorView(viewModel: viewModel, intervalTimer: IntervalTimerMock())
+    }
+
     private func makeViewModel(
         decoder: EncryptedVaultDecoderMock = EncryptedVaultDecoderMock(),
     ) -> BackupKeyDecryptorViewModel {

@@ -21,6 +21,7 @@ A backup password set in an earlier version of Vault used a different KDF. Vault
 Once you have chosen a sufficiently secure password, it should be infeasible that an attacker will be able to bruteforce your password within your lifetime (assuming the underlying encryption algorithms are not broken).
 
 Please follow best-practices for creating strong passwords when choosing a backup password, it is the single point of failure for the security of your backups.
+A **Split Backup** can get you back in if you forget it, but it doesn't make a weak password any harder to guess.
 Vault asks for at least 8 characters, and not only numbers, but that's a minimum: it should be of similar complexity to a master password for a password manager.
 
 ## What else is in a backup?

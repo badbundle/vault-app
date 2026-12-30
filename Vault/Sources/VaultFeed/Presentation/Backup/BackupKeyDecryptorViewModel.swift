@@ -28,6 +28,9 @@ public final class BackupKeyDecryptorViewModel {
     }
 
     public var enteredPassword = ""
+    /// What two sheets of a Split Backup gave, used in place of a password typed in. The password in it is never shown
+    /// or put in the field.
+    public private(set) var splitBackup: SplitBackupContents?
     public private(set) var decryptionKeyState: DecryptionKeyState = .none
     public private(set) var isDecrypting = false
     /// Counts the attempts that failed, so each one is a change the UI sees, even with the same error as the last.
@@ -70,18 +73,48 @@ public final class BackupKeyDecryptorViewModel {
     }
 
     public var canAttemptDecryption: Bool {
-        enteredPassword.isNotEmpty
+        password.isNotEmpty
+    }
+
+    private var password: String {
+        splitBackup?.password ?? enteredPassword
+    }
+
+    /// Opens the backup with the password two sheets gave, exactly as if it had been typed.
+    public func useSplitBackup(_ contents: SplitBackupContents) {
+        guard !isDecrypting, !decryptionKeyState.isSuccess else { return }
+        enteredPassword = ""
+        splitBackup = contents
+        decryptionKeyState = .none
+    }
+
+    /// Goes back to typing the password.
+    public func stopUsingSplitBackup() {
+        guard !isDecrypting, !decryptionKeyState.isSuccess else { return }
+        splitBackup = nil
+        decryptionKeyState = .none
+    }
+
+    /// The sheets are fine, but they hold a password this backup wasn't made with.
+    private struct SplitBackupIsForAnotherPasswordError: Error, LocalizedError {
+        var errorDescription: String? {
+            "These sheets are for a different backup password"
+        }
+
+        var failureReason: String? {
+            "This backup was made with another password than the one on these sheets."
+        }
     }
 
     public func attemptDecryption() async {
         do {
-            guard enteredPassword.isNotEmpty else { throw MissingPasswordError() }
+            let password = password
+            guard password.isNotEmpty else { throw MissingPasswordError() }
             decryptionKeyState = .none
             isDecrypting = true
             defer { isDecrypting = false }
             let signature = try VaultKeyDeriver.Signature(tryFromString: encryptedVault.keygenSignature)
             let keyDeriver = keyDeriverFactory.lookupVaultKeyDeriver(signature: signature)
-            let password = enteredPassword
             let salt = encryptedVault.keygenSalt
             // After any derivation an earlier attempt left running, on this screen or another: one at a time.
             let generatedKey = try await derivations.derive {
@@ -100,6 +133,9 @@ public final class BackupKeyDecryptorViewModel {
         } catch is CancellationError {
             // The user cancelled, so there's nothing to say.
             decryptionKeyState = .none
+        } catch EncryptedVaultDecoderError.decryption where splitBackup != nil {
+            decryptionKeyState = .error(.init(localizedError: SplitBackupIsForAnotherPasswordError()))
+            failedAttemptCount += 1
         } catch let error as any LocalizedError {
             decryptionKeyState = .error(.init(localizedError: error))
             failedAttemptCount += 1

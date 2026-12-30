@@ -112,7 +112,7 @@ struct VaultMacBackupPasswordSheet: View {
                     systemImage: "checkmark.shield.fill",
                     title: viewModel.didReplaceExistingPassword ? "Backup Password Changed" : "Backup Password Set",
                     message: viewModel.didReplaceExistingPassword
-                        ? "Your backups will be encrypted with it from now on. Backups made before now still need the password they were made with."
+                        ? "Your backups will be encrypted with it from now on. Backups made before now still need the password they were made with. Any Split Backup sheets you've printed open those, and not new ones."
                         :
                         "Your backups will be encrypted with it from now on. Keep it somewhere safe: it can't be recovered if you forget it.",
                 )
