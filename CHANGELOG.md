@@ -12,6 +12,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Added
 
+- Import from Google Authenticator, on iOS and the Mac. In Google Authenticator, choose Transfer accounts and then Export accounts. In Vault, add a code and choose Import from Google Authenticator, then scan the QR codes in any order, or choose images of them. Vault lists the accounts, without their keys, and you choose which to add. A code your feed already shows is pointed out and left out unless you add it, and any account Vault can't make codes for is listed with the reason. They're all added in one go, or none are. Scanning one of these QR codes where you'd scan a single code opens the import too
 - On the iPhone and iPad, Vault may also ask for a rating with Apple's own prompt a moment after you close an item. As with the prompt after a backup, that's at most once each time the app is opened, and Apple decides whether it shows
 - Vault recommends an optional App Lock Password when you create a vault on iPhone or iPad. You can skip it and set one later in Settings
 - Every QR code on a PDF backup now has its number printed around it, such as #3, and a thin outline that sets it apart from the others. When you scan a backup, Vault shows the numbers still to scan, so a code you missed is easy to find. The numbers are outside the codes, which are no smaller and no harder to scan

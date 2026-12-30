@@ -247,6 +247,19 @@ extension RecordVaultStore: VaultStoreWriter {
         }
     }
 
+    @discardableResult
+    func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        guard items.isNotEmpty else { return [] }
+        let currentDate = currentDate
+        return try await change { state in
+            let records = try PersistedVaultItemEncoder.encode(newItems: items, currentDate: currentDate())
+            for record in records {
+                state.upsert(record)
+            }
+            return records.map { Identifier(id: $0.id) }
+        }
+    }
+
     /// Replaces the item, as the last save does in the SQLite store.
     ///
     /// If another writer saved first, the update is made again on top of what it saved, with one exception: a HOTP

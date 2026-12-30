@@ -9,6 +9,12 @@ struct VaultMacCodeEditor: View {
     var close: () -> Void
 
     @State private var scanProblem: String?
+    @State private var googleAuthenticatorImport: PresentedImport?
+
+    private struct PresentedImport: Identifiable {
+        let id = UUID()
+        let viewModel: GoogleAuthenticatorImportViewModel
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -76,6 +82,20 @@ struct VaultMacCodeEditor: View {
             Button("Choose Image of QR Code…") {
                 Task { await readImage() }
             }
+            Button("Import from Google Authenticator…") {
+                importFromGoogleAuthenticator()
+            }
+            .accessibilityIdentifier("editor.import-google-authenticator")
+            .sheet(item: $googleAuthenticatorImport) { presented in
+                VaultMacGoogleAuthenticatorImportView(
+                    viewModel: presented.viewModel,
+                    close: { googleAuthenticatorImport = nil },
+                    didImport: {
+                        googleAuthenticatorImport = nil
+                        viewModel.didImportCodes()
+                    },
+                )
+            }
             if let scanProblem {
                 Text(scanProblem)
                     .foregroundStyle(.red)
@@ -129,6 +149,11 @@ struct VaultMacCodeEditor: View {
         apply(scanned: text)
     }
 
+    private func importFromGoogleAuthenticator(firstPart: GoogleAuthenticatorExportPart? = nil) {
+        googleAuthenticatorImport = viewModel.makeGoogleAuthenticatorImport(firstPart: firstPart)
+            .map(PresentedImport.init)
+    }
+
     private static func name(of algorithm: OTPAuthAlgorithm) -> String {
         switch algorithm {
         case .sha1: "SHA-1"
@@ -137,21 +162,26 @@ struct VaultMacCodeEditor: View {
         }
     }
 
-    /// Fills the key in from a scanned code, once it's checked (G77).
+    /// Fills the key in from a scanned code, once it's checked (G77), or imports the codes in an export from Google
+    /// Authenticator.
     private func apply(scanned text: String) {
-        if let code = Self.code(scanned: text) {
+        switch Self.code(scanned: text) {
+        case let .code(code):
             viewModel.applyScannedCode(code)
             scanProblem = nil
-        } else {
+        case let .googleAuthenticatorExport(part):
+            scanProblem = nil
+            importFromGoogleAuthenticator(firstPart: part)
+        case nil:
             scanProblem = "That QR code isn't a code Vault can use."
         }
     }
 
-    /// The code in a scanned QR code, checked as the iOS app checks it (G77), or `nil` if it isn't one Vault can use.
-    nonisolated static func code(scanned text: String) -> OTPAuthCode? {
-        guard case let .endScanning(.dataRetrieved(code)) = OTPCodeScanningHandler().decode(data: text) else {
+    /// What's in a scanned QR code, checked as the iOS app checks it (G77), or `nil` if it isn't one Vault can use.
+    nonisolated static func code(scanned text: String) -> ScannedOTPCode? {
+        guard case let .endScanning(.dataRetrieved(scanned)) = OTPCodeScanningHandler().decode(data: text) else {
             return nil
         }
-        return code
+        return scanned
     }
 }

@@ -1,17 +1,30 @@
 import Foundation
 import VaultCore
 
+/// What a QR code scanned for a new code holds.
+public enum ScannedOTPCode: Equatable, Hashable, Sendable {
+    /// One code, from an `otpauth` link.
+    case code(OTPAuthCode)
+    /// Part of an export from Google Authenticator, which can have many codes, to be imported instead.
+    case googleAuthenticatorExport(GoogleAuthenticatorExportPart)
+}
+
 /// Handles the scanning of OTP codes from a single QR code.
 public final class OTPCodeScanningHandler: CodeScanningHandler {
     public init() {}
 
-    public func decode(data: String) -> CodeScanningResult<OTPAuthCode> {
+    public func decode(data: String) -> CodeScanningResult<ScannedOTPCode> {
         do {
+            if GoogleAuthenticatorExportDecoder.isExport(data) {
+                return try .endScanning(.dataRetrieved(.googleAuthenticatorExport(
+                    GoogleAuthenticatorExportDecoder().decode(data),
+                )))
+            }
             guard let uri = OTPAuthURI(string: data) else {
                 throw URLError(.badURL)
             }
             let code = try OTPAuthURIDecoder().decode(uri: uri)
-            return .endScanning(.dataRetrieved(code))
+            return .endScanning(.dataRetrieved(.code(code)))
         } catch {
             return .continueScanning(.invalidCode)
         }
@@ -21,7 +34,7 @@ public final class OTPCodeScanningHandler: CodeScanningHandler {
         false
     }
 
-    public func makeSimulatedHandler() -> some SimulatedCodeScanningHandler<OTPAuthCode> {
+    public func makeSimulatedHandler() -> some SimulatedCodeScanningHandler<ScannedOTPCode> {
         SimulatedOTPCodeScanningHandler()
     }
 }
@@ -29,10 +42,10 @@ public final class OTPCodeScanningHandler: CodeScanningHandler {
 final class SimulatedOTPCodeScanningHandler: SimulatedCodeScanningHandler {
     init() {}
 
-    func decodeSimulated() -> CodeScanningResult<OTPAuthCode> {
+    func decodeSimulated() -> CodeScanningResult<ScannedOTPCode> {
         do {
             let demoCode = try makeDemoCode()
-            return .endScanning(.dataRetrieved(demoCode))
+            return .endScanning(.dataRetrieved(.code(demoCode)))
         } catch {
             return .endScanning(.unrecoverableError)
         }

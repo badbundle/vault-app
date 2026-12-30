@@ -85,6 +85,11 @@ extension GuardedPlainVaultStore: VaultStoreWriter {
         try await whileStillPlain { try await store.insert(item: item) }
     }
 
+    @discardableResult
+    public func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        try await whileStillPlain { try await store.insert(items: items) }
+    }
+
     public func update(id: Identifier<VaultItem>, item: VaultItem.Write) async throws {
         try await whileStillPlain { try await store.update(id: id, item: item) }
     }

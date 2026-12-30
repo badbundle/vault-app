@@ -224,6 +224,12 @@ extension EncryptedVaultStore: VaultStoreWriter {
         return try await records.insert(item: item)
     }
 
+    @discardableResult
+    public func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        try checkWrite()
+        return try await records.insert(items: items)
+    }
+
     public func update(id: Identifier<VaultItem>, item: VaultItem.Write) async throws {
         try checkWrite()
         try await records.update(id: id, item: item)

@@ -41,6 +41,14 @@ public protocol VaultStoreWriter: Sendable {
     @discardableResult
     func insert(item: VaultItem.Write) async throws -> Identifier<VaultItem>
 
+    /// Create several new items in one save, so they're all added or, if anything fails, none are.
+    ///
+    /// The first shows first among them, as each is a moment newer than the next.
+    ///
+    /// - Returns: The unique ID of each newly created item, in the order of `items`.
+    @discardableResult
+    func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>]
+
     /// Update the item with the given `id`.
     func update(id: Identifier<VaultItem>, item: VaultItem.Write) async throws
 

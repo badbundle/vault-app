@@ -154,6 +154,8 @@ than iOS's steps, with the same fields and checks, on the same shared view model
 
 - **A code's key** is typed in, or read from an image of its QR code the user chooses (Vision). Either way, it's
   checked as on iOS before it fills the form (G77). There's no camera scanner (decision 10).
+- **Import from Google Authenticator** reads its export's QR codes from one or more images the user chooses, then lists
+  the accounts to add, without their keys (G114). An export found by the single-image button opens the import too.
 - **A note** can have a password of its own. It counts once it's typed the same twice, and is never stored (G42).
   Once a note or recovery phrase is saved, its page asks for the password again.
 - **A recovery phrase** is checked against its standard's word list and checksum as it's typed, each word in a secure

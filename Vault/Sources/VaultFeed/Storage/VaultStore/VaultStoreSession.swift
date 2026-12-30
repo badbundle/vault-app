@@ -280,6 +280,13 @@ extension VaultStoreSession: VaultStoreWriter {
         }
     }
 
+    @discardableResult
+    public func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        try await withStore { store in
+            try await store.insert(items: items)
+        }
+    }
+
     public func update(id: Identifier<VaultItem>, item: VaultItem.Write) async throws {
         try await removeTheCopiesSetAside()
         try await withStore { store in

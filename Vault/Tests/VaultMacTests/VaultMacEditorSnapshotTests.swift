@@ -101,6 +101,57 @@ struct VaultMacEditorSnapshotTests {
         assertSnapshot(of: view, as: .macWindow(width: 560, height: 720))
     }
 
+    /// One of an export's three images read, and what's left.
+    @Test
+    func googleAuthenticatorImport_readingImages() async throws {
+        let viewModel = try googleAuthenticatorImport()
+        // Part 1 of 3, with no accounts in it, then something else.
+        await viewModel.read(qrCodes: ["otpauth-migration://offline?data=GAMoAQ", "https://example.com"])
+
+        assertSnapshot(
+            of: VaultMacGoogleAuthenticatorImportView(viewModel: viewModel, close: {}, didImport: {}),
+            as: .macWindow(width: 480, height: 520),
+        )
+    }
+
+    /// The accounts to choose from, and those Vault can't add.
+    @Test(arguments: MacAppearance.allCases)
+    func googleAuthenticatorImport_choosingCodes(appearance: MacAppearance) async throws {
+        let viewModel = try googleAuthenticatorImport()
+        let codes = [("GitHub", "ada@example.com"), ("", "grace@example.com")].map { issuer, accountName in
+            OTPAuthCode(
+                type: .totp(),
+                data: .init(
+                    secret: .init(data: Data(accountName.utf8), format: .base32),
+                    accountName: accountName,
+                    issuer: issuer,
+                ),
+            )
+        }
+        await viewModel.review(GoogleAuthenticatorExport(
+            codes: codes,
+            unsupportedAccounts: [.init(issuer: "Old Site", accountName: "ada", reason: .algorithm)],
+        ))
+
+        assertSnapshot(
+            of: VaultMacGoogleAuthenticatorImportView(viewModel: viewModel, close: {}, didImport: {}),
+            as: .macWindow(width: 480, height: 520, appearance: appearance.name),
+            named: appearance.rawValue,
+        )
+    }
+
+    private func googleAuthenticatorImport() throws -> GoogleAuthenticatorImportViewModel {
+        let (dataModel, _) = try MacTestVault.make()
+        return GoogleAuthenticatorImportViewModel(
+            dataModel: dataModel,
+            editor: VaultDataModelEditorAdapter(
+                dataModel: dataModel,
+                keyDeriverFactory: VaultKeyDeriverFactoryImpl(),
+            ),
+            defaults: NewItemDefaults(),
+        )
+    }
+
     private func sheet(_ request: VaultMacEditorRequest) throws -> some View {
         let (dataModel, _) = try MacTestVault.make()
         return try VaultMacEditorSheet(

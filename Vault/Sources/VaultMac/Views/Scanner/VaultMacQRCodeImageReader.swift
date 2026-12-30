@@ -25,4 +25,21 @@ enum VaultMacQRCodeImageReader {
         guard await panel.begin() == .OK, let url = panel.url else { return nil }
         return await codes(in: url)
     }
+
+    /// Asks the user for one or more images, and reads all of their QR codes.
+    @MainActor
+    static func chooseImages() async -> [String]? {
+        let panel = NSOpenPanel()
+        VaultMacPanels.prepare(panel)
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Choose the images of the QR codes."
+        guard await panel.begin() == .OK else { return nil }
+        var found = [String]()
+        for url in panel.urls {
+            await found.append(contentsOf: codes(in: url))
+        }
+        return found
+    }
 }
