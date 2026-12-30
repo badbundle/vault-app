@@ -33,6 +33,7 @@ Vault is an open-source iPhone, iPad and Mac app for the secrets you can't affor
 - Moving the vault to another iPhone, iPad or Mac with QR codes, with no file saved.
 - Check a Backup: make sure a backup opens with its password, without restoring it. Nothing on the device changes.
 - Every export is the whole vault, encrypted with its backup password. There's no unencrypted export.
+- Suggest a Password, wherever you set one: six random words to write down, shown once and never kept.
 
 ### Privacy
 

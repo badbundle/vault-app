@@ -150,6 +150,7 @@ struct VaultMacBackupPasswordSheet: View {
                     text: $viewModel.newlyEnteredPasswordConfirm,
                     identifier: "backups.password.confirm",
                 )
+                VaultMacSuggestPasswordButton(usePassword: viewModel.useSuggestedPassword)
             } footer: {
                 Text(problem)
                     .font(.footnote)

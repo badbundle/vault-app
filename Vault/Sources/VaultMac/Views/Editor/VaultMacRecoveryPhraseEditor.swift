@@ -53,6 +53,9 @@ struct VaultMacRecoveryPhraseEditor: View {
                             identifier: "editor.encryption-password-confirmation",
                         )
                     }
+                    VaultMacSuggestPasswordButton { password in
+                        newPassword = VaultMacNewPassword(password: password)
+                    }
                 } header: {
                     Text("Encryption")
                 } footer: {

@@ -26,6 +26,7 @@ struct ThirdPartyLibrariesLoaderTests {
             "SLIP-39 wordlist (python-shamir-mnemonic)",
             "Monero wordlist",
             "Electrum",
+            "EFF long wordlist",
         ])
     }
 

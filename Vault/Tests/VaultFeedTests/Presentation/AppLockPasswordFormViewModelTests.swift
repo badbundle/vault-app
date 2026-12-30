@@ -1,6 +1,7 @@
 import Foundation
 import TestHelpers
 import Testing
+import VaultCore
 @testable import VaultFeed
 
 @MainActor
@@ -44,6 +45,27 @@ struct AppLockPasswordFormViewModelTests {
         #expect(sut.newPasswordProblem == nil)
         #expect(!sut.confirmationMatches)
         #expect(!sut.canSubmit)
+    }
+
+    /// A suggested password meets the rules, but it has to be typed again before it can be set: that shows it was
+    /// written down.
+    @Test
+    func useSuggestedPassword_fillsOnlyThePassword() throws {
+        let (sut, _) = try makeSetSUT()
+        sut.newPassword = "typed before"
+        sut.confirmation = "typed before"
+        let suggestion = try #require(SuggestedPassword.random()).password
+
+        sut.useSuggestedPassword(suggestion)
+
+        #expect(sut.newPassword == suggestion)
+        #expect(sut.newPasswordProblem == nil)
+        #expect(sut.confirmation.isEmpty)
+        #expect(!sut.canSubmit)
+
+        sut.confirmation = suggestion
+
+        #expect(sut.canSubmit)
     }
 
     @Test

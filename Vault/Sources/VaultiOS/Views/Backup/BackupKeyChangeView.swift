@@ -195,6 +195,12 @@ struct BackupKeyChangeView: View {
                 .onSubmit(saveEnteredPassword)
                 .disabled(viewModel.newPassword.isLoading)
             }
+
+            SuggestPasswordRow { password in
+                viewModel.useSuggestedPassword(password)
+                focusedField = .confirm
+            }
+            .disabled(viewModel.newPassword.isLoading)
         } footer: {
             Text(
                 "Use at least \(AppLockPasswordRules.minimumLength) characters, and not only numbers. Anyone with a copy of a backup could try passwords on a computer, so a PIN isn't enough.",

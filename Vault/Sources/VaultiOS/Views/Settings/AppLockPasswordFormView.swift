@@ -428,6 +428,12 @@ struct AppLockPasswordFormView: View {
             .submitLabel(.done)
             .onSubmit(submit)
             .disabled(viewModel.state == .saving)
+
+            SuggestPasswordRow { password in
+                viewModel.useSuggestedPassword(password)
+                focusedField = .confirmation
+            }
+            .disabled(viewModel.state == .saving)
         } footer: {
             Text(
                 "Use at least \(AppLockPasswordRules.minimumLength) characters, and not only numbers. Anyone with a copy of your vault could try passwords on a computer, without this iPhone, so a PIN isn't enough.",

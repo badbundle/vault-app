@@ -143,6 +143,12 @@ public final class AppLockPasswordFormViewModel {
         newPassword == confirmation
     }
 
+    /// Fills in a suggested password (`SuggestedPassword`), to be typed again to confirm it.
+    public func useSuggestedPassword(_ password: String) {
+        newPassword = password
+        confirmation = ""
+    }
+
     public var canSubmit: Bool {
         guard state != .saving, !isOnlyAtTheLockScreen else { return false }
         if needsCurrentPassword, currentPassword.isEmpty {

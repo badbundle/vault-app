@@ -72,6 +72,12 @@ public final class BackupKeyChangeViewModel {
         dataModel.backupPasswordStatus
     }
 
+    /// Fills in a suggested password (`SuggestedPassword`), to be typed again to confirm it.
+    public func useSuggestedPassword(_ password: String) {
+        newlyEnteredPassword = password
+        newlyEnteredPasswordConfirm = ""
+    }
+
     /// Asks the user to authenticate, and unlocks the sheet if they do. On a device with no passcode there's nothing
     /// to authenticate with, so it stays locked and says a passcode is needed, as Restore and the Danger Zone do.
     public func onAppear() async {
