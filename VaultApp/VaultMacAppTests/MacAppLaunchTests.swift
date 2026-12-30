@@ -100,12 +100,13 @@ struct MacAppLaunchTests {
         #expect(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] } == ["otpauth"])
     }
 
-    /// Codes that another app sends through the system, for the user to choose from (G120), and no other activity.
+    /// Codes that another app sends through the system, for the user to choose from (G120), and no other activity. The
+    /// first is the type the system uses, and the second the name Apple's documentation gives for this list.
     @Test
     func app_continuesOnlyCredentialExchange() {
         let types = Bundle.main.object(forInfoDictionaryKey: "NSUserActivityTypes") as? [String]
 
-        #expect(types == [ASCredentialExchangeActivity])
+        #expect(types == [ASCredentialExchangeActivity, "ASCredentialExchangeActivityType"])
     }
 
     /// The AutoFill extension offers one-time codes and nothing else. It's also what tells the system that Vault can

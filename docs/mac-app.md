@@ -639,9 +639,10 @@ is only the app's and the AutoFill extension's, and the widget extension has no 
 ### Info.plist
 
 No `NSServices`, `NSAppleScriptEnabled` or document types. `CFBundleURLTypes` has only `otpauth`, for a site's setup
-links (G119). `NSUserActivityTypes` has only `ASCredentialExchangeActivityType`, which the system opens Vault with when
-another app sends it codes (G120); the AutoFill extension's `SupportsCredentialExchange` is what makes the system list
-Vault there. Vault makes no activities of its own, so nothing is offered to Handoff.
+links (G119). `NSUserActivityTypes` has only the type the system opens Vault with when another app sends it codes
+(G120): `ASCredentialExchangeActivity`, which is the type's value in the SDK, and `ASCredentialExchangeActivityType`, the
+name Apple's documentation gives. The AutoFill extension's `SupportsCredentialExchange` makes the system list Vault
+there. Vault makes no activities of its own, so nothing is offered to Handoff.
 `ITSAppUsesNonExemptEncryption` is `NO`, as on iOS: all encryption is CryptoKit, on the Mac too
 ([`docs/export-compliance.md`](./export-compliance.md)). `LSApplicationCategoryType` is Utilities.
 
