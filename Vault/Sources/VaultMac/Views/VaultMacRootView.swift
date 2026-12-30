@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 import VaultFeed
 import VaultMacShared
@@ -39,7 +40,7 @@ struct VaultMacRootView: View {
                     localSettings: VaultMacRoot.localSettings,
                     authentication: VaultMacRoot.deviceAuthenticationService,
                     keyDeriverFactory: VaultMacRoot.vaultKeyDeriverFactory,
-                    setupLinks: VaultMacRoot.setupLinks,
+                    externalRequests: VaultMacRoot.externalRequests,
                 )
                 .environment(\.vaultMacItemPreviews, .live)
                 .environment(\.vaultMacClock, VaultMacRoot.clock)
@@ -56,7 +57,11 @@ struct VaultMacRootView: View {
         // Out here to be heard while Vault is locked: a link waits until it's unlocked. Any web page can open one, so
         // it's only kept in memory, and never logged.
         .onOpenURL { url in
-            VaultMacRoot.setupLinks.open(url, appLock: appLock)
+            VaultMacRoot.externalRequests.open(url, appLock: appLock)
+        }
+        // Codes from another app wait too. The system only sends these once the user has chosen Vault there.
+        .onContinueUserActivity(ASCredentialExchangeActivity) { activity in
+            VaultMacRoot.externalRequests.open(activity, appLock: appLock)
         }
         #if DEBUG
         .task {

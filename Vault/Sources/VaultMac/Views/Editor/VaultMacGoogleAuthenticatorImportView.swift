@@ -15,33 +15,19 @@ struct VaultMacGoogleAuthenticatorImportView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                switch viewModel.state {
-                case .scanning:
+                if let review = viewModel.review {
+                    VaultMacCodeImportReviewSections(viewModel: review)
+                } else {
                     imagesSection
-                case .reviewing, .saving, .done:
-                    if viewModel.didFailToSave {
-                        Label("Something went wrong. None of the codes were added.", systemImage: "xmark.octagon.fill")
-                            .foregroundStyle(.red)
-                    }
-                    if viewModel.accounts.isNotEmpty {
-                        accountsSection
-                    }
-                    if viewModel.unsupportedAccounts.isNotEmpty {
-                        unsupportedSection
-                    }
-                    if viewModel.accounts.isEmpty, viewModel.unsupportedAccounts.isEmpty {
-                        Text("This export has no accounts in it.")
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
             .formStyle(.grouped)
             Divider()
-            buttons
+            VaultMacCodeImportButtons(review: viewModel.review, close: close)
         }
         .frame(width: 480, height: 520)
         .task { await viewModel.onAppear() }
-        .onChange(of: viewModel.state) { _, state in
+        .onChange(of: viewModel.review?.state) { _, state in
             if state == .done {
                 didImport()
             }
@@ -87,71 +73,5 @@ struct VaultMacGoogleAuthenticatorImportView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
         }
-    }
-
-    private var accountsSection: some View {
-        Section {
-            ForEach($viewModel.accounts) { $account in
-                Toggle(isOn: $account.isSelected) {
-                    label(title: account.title, subtitle: account.subtitle)
-                }
-                .toggleStyle(.checkbox)
-                .disabled(viewModel.state != .reviewing)
-            }
-        } header: {
-            Text(viewModel.accounts.count == 1 ? "1 Code" : "\(viewModel.accounts.count) Codes")
-        } footer: {
-            Text("Check that Vault's codes work before you delete anything from Google Authenticator.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var unsupportedSection: some View {
-        Section {
-            ForEach(Array(viewModel.unsupportedAccounts.enumerated()), id: \.offset) { _, account in
-                label(title: account.title, subtitle: account.subtitle)
-                    .accessibilityElement(children: .combine)
-            }
-        } header: {
-            Text("Can't Be Added")
-        } footer: {
-            Text("Keep using these in Google Authenticator.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func label(title: String, subtitle: String?) -> some View {
-        VStack(alignment: .leading) {
-            Text(title)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var buttons: some View {
-        HStack {
-            Spacer()
-            if viewModel.state == .saving {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Button("Cancel", role: .cancel, action: close)
-                .keyboardShortcut(.cancelAction)
-                .disabled(viewModel.state == .saving)
-            if viewModel.state != .scanning {
-                Button(viewModel.selectedCount == 0 ? "Add" : "Add \(viewModel.selectedCount)") {
-                    Task { await viewModel.addSelectedAccounts() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!viewModel.canAdd)
-                .accessibilityIdentifier("google-authenticator-import.add")
-            }
-        }
-        .padding()
     }
 }

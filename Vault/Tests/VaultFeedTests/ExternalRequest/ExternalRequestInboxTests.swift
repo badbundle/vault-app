@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import TestHelpers
 import Testing
@@ -5,20 +6,20 @@ import VaultCore
 @testable import VaultFeed
 
 @MainActor
-struct SetupLinkInboxTests {
+struct ExternalRequestInboxTests {
     @Test
     func open_whileUnlocked_isReadyAtOnce() throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
 
-        let isSetupLink = try sut.open(link("ada"), appLock: makeAppLock(isEnabled: false))
+        let isTaken = try sut.open(link("ada"), appLock: makeAppLock(isEnabled: false))
 
-        #expect(isSetupLink)
+        #expect(isTaken)
         #expect(accountName(sut.ready) == "ada")
     }
 
     @Test
     func open_whileLocked_waitsForTheUserToUnlock() async throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
         let appLock = try makeAppLock(isEnabled: true)
 
         try sut.open(link("ada"), appLock: appLock)
@@ -31,7 +32,7 @@ struct SetupLinkInboxTests {
     /// The user left without unlocking, so it doesn't turn up when they next unlock Vault.
     @Test
     func drop_whileLocked_nothingIsReadyOnceUnlocked() async throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
         let appLock = try makeAppLock(isEnabled: true)
         try sut.open(link("ada"), appLock: appLock)
 
@@ -44,7 +45,7 @@ struct SetupLinkInboxTests {
 
     @Test
     func drop_notShownYet_isForgotten() throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
         try sut.open(link("ada"), appLock: makeAppLock(isEnabled: false))
 
         sut.drop()
@@ -54,7 +55,7 @@ struct SetupLinkInboxTests {
 
     @Test
     func open_another_takesTheFirstsPlace() async throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
         let appLock = try makeAppLock(isEnabled: true)
 
         try sut.open(link("ada"), appLock: appLock)
@@ -67,7 +68,7 @@ struct SetupLinkInboxTests {
 
     @Test
     func take_isOnlyShownOnce() throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
         try sut.open(link("ada"), appLock: makeAppLock(isEnabled: false))
 
         #expect(accountName(sut.take()) == "ada")
@@ -76,27 +77,50 @@ struct SetupLinkInboxTests {
 
     @Test
     func open_malformedLink_isReadyToSayItCantBeUsed() throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
 
-        let isSetupLink = try sut.open(
+        let isTaken = try sut.open(
             #require(URL(string: "otpauth://totp/ada")),
             appLock: makeAppLock(isEnabled: false),
         )
 
-        #expect(isSetupLink)
-        #expect(sut.ready == .unusable)
+        #expect(isTaken)
+        #expect(sut.ready == .setupLink(.unusable))
     }
 
     @Test
     func open_anotherAppsLink_isIgnored() throws {
-        let sut = SetupLinkInbox()
+        let sut = ExternalRequestInbox()
 
-        let isSetupLink = try sut.open(
+        let isTaken = try sut.open(
             #require(URL(string: "https://example.com")),
             appLock: makeAppLock(isEnabled: false),
         )
 
-        #expect(!isSetupLink)
+        #expect(!isTaken)
+        #expect(sut.ready == nil)
+    }
+
+    @Test
+    func open_codesFromAnotherApp_waitForTheUserToUnlock() async throws {
+        let sut = ExternalRequestInbox()
+        let appLock = try makeAppLock(isEnabled: true)
+        let token = UUID()
+
+        sut.open(activity(ASCredentialExchangeActivity, token: token), appLock: appLock)
+        #expect(sut.ready == nil)
+
+        await appLock.unlock()
+        #expect(sut.take() == .importCodes(token: token))
+        #expect(sut.ready == nil)
+    }
+
+    @Test
+    func open_anotherActivity_isIgnored() throws {
+        let sut = ExternalRequestInbox()
+
+        try sut.open(activity("com.example.browsing", token: UUID()), appLock: makeAppLock(isEnabled: false))
+
         #expect(sut.ready == nil)
     }
 
@@ -116,8 +140,14 @@ struct SetupLinkInboxTests {
         try #require(URL(string: "otpauth://totp/\(accountName)?secret=JBSWY3DPEHPK3PXP"))
     }
 
-    private func accountName(_ link: SetupLink?) -> String? {
-        guard case let .code(code) = link else { return nil }
+    private func activity(_ type: String, token: UUID) -> NSUserActivity {
+        let activity = NSUserActivity(activityType: type)
+        activity.userInfo = [ASCredentialImportToken: token]
+        return activity
+    }
+
+    private func accountName(_ request: ExternalRequest?) -> String? {
+        guard case let .setupLink(.code(code)) = request else { return nil }
         return code.data.accountName
     }
 }

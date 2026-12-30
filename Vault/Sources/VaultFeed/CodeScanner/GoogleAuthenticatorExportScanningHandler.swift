@@ -75,11 +75,11 @@ public struct GoogleAuthenticatorExport: Equatable, Hashable, Sendable {
     /// In the order Google Authenticator has them, each once.
     public var codes: [OTPAuthCode]
     /// The accounts Vault can't make codes for.
-    public var unsupportedAccounts: [GoogleAuthenticatorExportPart.UnsupportedAccount]
+    public var unsupportedAccounts: [UnsupportedCodeAccount]
 
     public init(
         codes: [OTPAuthCode],
-        unsupportedAccounts: [GoogleAuthenticatorExportPart.UnsupportedAccount] = [],
+        unsupportedAccounts: [UnsupportedCodeAccount] = [],
     ) {
         self.codes = codes
         self.unsupportedAccounts = unsupportedAccounts

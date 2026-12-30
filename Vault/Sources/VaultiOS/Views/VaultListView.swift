@@ -15,7 +15,7 @@ struct VaultListView<
     var copyActionHandler: any VaultItemCopyActionHandler
     var previewActionHandler: any VaultItemPreviewActionHandler
     @Binding var pendingOpenItemDetail: Identifier<VaultItem>?
-    var setupLinks: SetupLinkInbox?
+    var externalRequests: ExternalRequestInbox?
     let openDetailSubject = PassthroughSubject<VaultItemEncryptionPayload, Never>()
 
     init(
@@ -24,26 +24,28 @@ struct VaultListView<
         copyActionHandler: any VaultItemCopyActionHandler,
         previewActionHandler: any VaultItemPreviewActionHandler,
         pendingOpenItemDetail: Binding<Identifier<VaultItem>?> = .constant(nil),
-        setupLinks: SetupLinkInbox? = nil,
+        externalRequests: ExternalRequestInbox? = nil,
     ) {
         self.localSettings = localSettings
         self.viewGenerator = viewGenerator
         self.copyActionHandler = copyActionHandler
         self.previewActionHandler = previewActionHandler
         _pendingOpenItemDetail = pendingOpenItemDetail
-        self.setupLinks = setupLinks
+        self.externalRequests = externalRequests
     }
 
     @Environment(VaultDataModel.self) private var dataModel
     @Environment(Pasteboard.self) var pasteboard: Pasteboard
     @Environment(DeviceAuthenticationService.self) var authenticationService
+    @Environment(VaultInjector.self) private var injector
+    @Environment(\.newItemDefaults) private var newItemDefaults
     @State private var vaultItemFeedState = VaultItemFeedState()
     @State private var modal: Modal?
     @State private var navigationPath = NavigationPath()
     /// The item the user has open, or has just closed, to ask for a rating a moment after.
     @State private var itemVisit = ItemVisit()
     @State private var itemShownID = UUID()
-    /// Whether the item in the sheet is being edited, which a setup link never replaces.
+    /// Whether the item in the sheet is being edited, which nothing opened from outside Vault ever replaces.
     @State private var itemEditing = ItemEditingState()
     @State private var isShowingUnusableLink = false
     @Environment(\.scenePhase) private var scenePhase
@@ -55,6 +57,8 @@ struct VaultListView<
         case creatingItem(CreatingItem?)
         /// The new-item sheet, on a code filled in from a site's setup link.
         case codeFromLink(OTPAuthCode)
+        /// Codes that another app sent, to choose from.
+        case importingCodes(token: UUID)
     }
 
     var body: some View {
@@ -97,6 +101,18 @@ struct VaultListView<
                 newItemSheet(CreateItemFlow(creatingItem: item))
             case let .codeFromLink(code):
                 newItemSheet(CreateItemFlow(creatingItem: .otpCode), initialCode: code)
+            case let .importingCodes(token):
+                NavigationStack {
+                    CredentialExchangeImportView(viewModel: CredentialExchangeImportViewModel(
+                        token: token,
+                        dataModel: dataModel,
+                        editor: VaultDataModelEditorAdapter(
+                            dataModel: dataModel,
+                            keyDeriverFactory: injector.vaultKeyDeriverFactory,
+                        ),
+                        defaults: newItemDefaults,
+                    ))
+                }
             }
         }
         .alert(SetupLink.unusableTitle, isPresented: $isShowingUnusableLink) {
@@ -129,10 +145,10 @@ struct VaultListView<
         .onAppear {
             viewGenerator.didAppear()
             openPendingItemDetailIfPossible()
-            openSetupLinkIfReady()
+            openExternalRequestIfReady()
         }
-        .onChange(of: setupLinks?.ready) { _, _ in
-            openSetupLinkIfReady()
+        .onChange(of: externalRequests?.ready) { _, _ in
+            openExternalRequestIfReady()
         }
         .onChange(of: pendingOpenItemDetail) { _, _ in
             openPendingItemDetailIfPossible()
@@ -191,30 +207,33 @@ struct VaultListView<
         .keepsToOnePageOfTheCrease()
     }
 
-    /// Fills in a new code from a site's setup link, for the user to check and save. It's never saved for them, and
-    /// never takes the place of an item that's being edited or made.
-    private func openSetupLinkIfReady() {
-        guard let link = setupLinks?.take() else { return }
-        switch link.outcome(isEditingItem: isEditingItem) {
+    /// Shows what another app or a web page opened Vault for: a new code filled in from a site's setup link, or codes
+    /// from another app to choose from. Nothing is saved until the user says so, and none of it takes the place of an
+    /// item that's being edited or made.
+    private func openExternalRequestIfReady() {
+        guard let request = externalRequests?.take() else { return }
+        switch request.outcome(isEditingItem: isEditingItem) {
         case let .newCode(code):
             modal = .codeFromLink(code)
+        case let .importCodes(token):
+            modal = .importingCodes(token: token)
         case .ignored:
             presentToast(ToastValue(
                 icon: Image(systemName: "pencil.circle.fill"),
-                message: SetupLink.ignoredTitle,
+                message: ExternalRequest.ignoredTitle,
             ))
-            AccessibilityNotification.Announcement(SetupLink.ignoredMessage).post()
-        case .unusable where modal != nil:
+            AccessibilityNotification.Announcement(request.ignoredMessage).post()
+        case .unusableLink where modal != nil:
             // An alert can't show over the item's sheet.
             presentToast(ToastValue(icon: Image(systemName: "link"), message: SetupLink.unusableTitle))
-        case .unusable:
+        case .unusableLink:
             isShowingUnusableLink = true
         }
     }
 
     private var isEditingItem: Bool {
         switch modal {
-        case .creatingItem, .codeFromLink: true
+        case .creatingItem, .codeFromLink, .importingCodes: true
         case .detail: itemEditing.isEditing
         case nil: false
         }

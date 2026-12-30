@@ -37,7 +37,7 @@ struct GoogleAuthenticatorImportViewSnapshotTests {
                 .init(items: [VaultItem(metadata: uniqueMetadata(), item: .otpCode(code("GitHub", "ada@example.com")))])
             }
             let viewModel = makeViewModel(dataModel: anyVaultDataModel(vaultStore: store))
-            await viewModel.review(export)
+            await viewModel.showReview(of: export)
             return viewModel
         }
     }
@@ -48,8 +48,8 @@ struct GoogleAuthenticatorImportViewSnapshotTests {
             let editor = OTPCodeDetailEditorMock()
             editor.createCodesHandler = { _ in throw TestError() }
             let viewModel = makeViewModel(editor: editor)
-            await viewModel.review(export)
-            await viewModel.addSelectedAccounts()
+            await viewModel.showReview(of: export)
+            await viewModel.review?.addSelectedAccounts()
             return viewModel
         }
     }
@@ -58,7 +58,7 @@ struct GoogleAuthenticatorImportViewSnapshotTests {
     func reviewingAnEmptyExport() async {
         await snapshotScenarios(dynamicTypeSizes: [.medium]) {
             let viewModel = makeViewModel()
-            await viewModel.review(GoogleAuthenticatorExport(codes: []))
+            await viewModel.showReview(of: GoogleAuthenticatorExport(codes: []))
             return viewModel
         }
     }

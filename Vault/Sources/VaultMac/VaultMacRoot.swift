@@ -62,8 +62,8 @@ enum VaultMacRoot {
 
     static let fileManager: FileManager = .default
 
-    /// A site's setup link that was opened in Vault, until it's shown (G119).
-    static let setupLinks = SetupLinkInbox()
+    /// What another app or a web page opened Vault for, until it's shown (G119, G120).
+    static let externalRequests = ExternalRequestInbox()
 
     /// Every copy Vault makes goes through here (G50).
     static let pasteboard = VaultMacPasteboard(system: NSPasteboardSystemPasteboard(), localSettings: localSettings)
@@ -559,7 +559,7 @@ enum VaultMacRoot {
             lockTriggers = VaultMacLockTriggers(
                 appLock: appLockService,
                 authentication: deviceAuthenticationService,
-                didLeave: { setupLinks.drop() },
+                didLeave: { externalRequests.drop() },
             )
         }
         let windowPrivacy = VaultMacWindowPrivacy(localSettings: localSettings, appLock: appLockService)
