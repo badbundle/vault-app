@@ -17,6 +17,8 @@ struct RecoveryPhraseDetailView: View {
     @State private var currentError: (any Error)?
     @State private var isShowingDeleteConfirmation = false
     @State private var isSeedPassphraseRevealed = false
+    /// While a written copy of the phrase is being checked.
+    @State private var writtenCopyCheck: WrittenCopyCheckViewModel?
 
     init(
         editingExisting phrase: RecoveryPhrase,
@@ -80,12 +82,17 @@ struct RecoveryPhraseDetailView: View {
             if viewModel.editingModel.detail.seedPassphrase.isNotEmpty {
                 seedPassphraseSection
             }
+            WrittenCopyCheckSection { checkWrittenCopy() }
             DetailPageInfoSections(
                 tags: viewModel.tagsThatAreSelected,
                 entries: viewModel.detailEntries,
             )
         } editorStep: { step in
             editorStep(step)
+        }
+        // Outside the page's cover, so what's been typed isn't lost each time Vault is briefly inactive.
+        .sheet(item: $writtenCopyCheck) { check in
+            WrittenCopyCheckView(item: viewModel, viewModel: check, hiddenNotice: hiddenNotice)
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .background {
@@ -99,6 +106,13 @@ struct RecoveryPhraseDetailView: View {
                 viewModel.areWordsRevealed = false
             }
         }
+    }
+
+    /// The words are masked first, as on an iPad they'd show around the sheet, and it's what the copy says that counts.
+    private func checkWrittenCopy() {
+        isSeedPassphraseRevealed = false
+        viewModel.areWordsRevealed = false
+        writtenCopyCheck = viewModel.makeWrittenCopyCheck()
     }
 
     /// The words are sensitive enough that they shouldn't be visible in the app switcher, a screen recording or a

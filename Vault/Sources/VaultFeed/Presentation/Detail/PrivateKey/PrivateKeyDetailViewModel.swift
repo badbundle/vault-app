@@ -94,6 +94,11 @@ public final class PrivateKeyDetailViewModel: DetailViewModel {
         isKeyRevealed = false
     }
 
+    /// Checks a copy the user wrote down against the key as it was last saved.
+    public func makeWrittenCopyCheck() -> WrittenCopyCheckViewModel {
+        WrittenCopyCheckViewModel(original: .privateKey(editingModel.initialDetail.makePrivateKey()))
+    }
+
     public var allTags: [VaultItemTag] {
         dataModel.allTags
     }

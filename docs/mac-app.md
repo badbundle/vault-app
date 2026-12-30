@@ -167,6 +167,11 @@ than iOS's steps, with the same fields and checks, on the same shared view model
 
 Locking Vault closes the sheet, and what was typed into it is dropped.
 
+Check a Written Copy, on a recovery phrase's page or a private key's, opens a sheet too, on the shared
+`WrittenCopyCheckViewModel`: what the user's copy says is typed into a field whose Cut and Copy do nothing, and the
+sheet says where it's different. It closes, and forgets what was typed, once Vault isn't the active app, as the item's
+page locks then (G118).
+
 ## Each iOS protection on the Mac
 
 ### App Lock and the App Lock Password

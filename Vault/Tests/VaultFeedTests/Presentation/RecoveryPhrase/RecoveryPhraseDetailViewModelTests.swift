@@ -77,6 +77,28 @@ struct RecoveryPhraseDetailViewModelTests {
         #expect(sut.isLocked)
     }
 
+    // MARK: - Checking a written copy
+
+    /// Against the phrase as it's saved, not as it's being edited.
+    @Test
+    func makeWrittenCopyCheck_isAgainstTheSavedPhrase() {
+        let sut = makeSUTEditing(phrase: RecoveryPhrase(
+            title: "",
+            words: ["one", "two", "three"],
+            standard: .other,
+            passphrase: "saved",
+        ))
+        sut.editingModel.detail.seedPassphrase = "edited"
+
+        let check = sut.makeWrittenCopyCheck()
+        check.typedCopy = "one two three"
+        check.typedPassphrase = "saved"
+        check.check()
+
+        #expect(check.result?.isMatch == true)
+        #expect(check.passphraseResult?.isMatch == true)
+    }
+
     // MARK: - Revealing words
 
     @Test

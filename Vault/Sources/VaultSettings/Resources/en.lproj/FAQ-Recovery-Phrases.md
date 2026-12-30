@@ -41,6 +41,15 @@ Vault is another safe place for your phrase, not a replacement for the paper or 
 
 A backup made by Vault is a PDF that you can save or print for a paper copy. A recovery phrase in it is encrypted with the backup's password, and still with its own password, so reading it takes both. The FAQ about backups explains how they work. Keep at least one somewhere other than this device.
 
+## How do I check the copy I wrote down?
+
+Open the phrase and choose **Check a Written Copy**. Type the words from your paper or metal copy, and Vault says whether they match, or which words are different, by number. It never shows what a word should be, so look at your copy again first, in case it was only mistyped.
+
+- A copy with only the first four letters of each word, as many metal backups have, matches too, as those are enough to tell the words of most lists apart. For Monero it's the first three.
+- If the phrase has a passphrase, you can check your copy of that as well. It has to be exactly the same, even its spaces.
+
+Vault doesn't keep what you type, or any record that you checked, so it can't remind you to check again.
+
 ## What if I forget the password?
 
 There's no way to recover it. Like any item encrypted with its own password, a recovery phrase whose password is lost can't be opened, even by you. Choose a long password, such as a few random words, and keep a backup of the phrase somewhere safe.

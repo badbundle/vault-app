@@ -29,6 +29,12 @@ A key that doesn't check is still saved, with a warning, so a key you need is ne
 
 No. Vault never works out a public key or an address from it, never signs anything with it, and never sends it anywhere: it only says what the key looks like from its own text.
 
+## How do I check the copy I wrote down?
+
+Open the key and choose **Check a Written Copy**. Type the key from your paper copy, and Vault says whether it matches, or how much of it is the same before the first difference. Spaces and line breaks in a key of one line don't matter, so type it in groups if that's easier.
+
+Vault doesn't keep what you type, or any record that you checked.
+
 ## What if I forget the password?
 
 There's no way to recover it. Like any item encrypted with its own password, a private key whose password is lost can't be opened, even by you. Choose a long password, such as a few random words, and keep a backup of the key somewhere safe.

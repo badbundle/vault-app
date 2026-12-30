@@ -15,7 +15,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(offer.appears(within: 10))
         offer.tap()
         let password = app.secureTextFields[AccessibilityIdentifier.AppLock.newPassword]
-        XCTAssertTrue(app.scrollFeed(toShow: password))
+        XCTAssertTrue(app.scrollDown(toShow: password))
         password.tap()
         password.typeText(TestVault.password + "\n")
         let confirmation = app.secureTextFields[AccessibilityIdentifier.AppLock.confirmPassword]
@@ -46,7 +46,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(offer.appears(within: 10))
         offer.tap()
         let suggest = app.buttons[AccessibilityIdentifier.SuggestedPassword.suggest]
-        XCTAssertTrue(app.scrollFeed(toShow: suggest))
+        XCTAssertTrue(app.scrollDown(toShow: suggest))
         suggest.tap()
         let words = app.descendants(matching: .any)[AccessibilityIdentifier.SuggestedPassword.words]
         XCTAssertTrue(words.appears(within: 5))
@@ -128,7 +128,7 @@ final class LaunchTests: XCTestCase {
         // The demo vault starts with its recovery phrases and private keys, and its codes are further down.
         XCTAssertTrue(app.buttons.matching(identifier: AccessibilityIdentifier.Feed.encryptedItem).firstMatch
             .appears(within: 10))
-        XCTAssertTrue(app.scrollFeed(toShow: code))
+        XCTAssertTrue(app.scrollDown(toShow: code))
         XCTAssertGreaterThan(codes.count, 1)
 
         // The feed is on top of the sidebar, which has Settings. Tapping a code copies it unless Settings says to
@@ -142,7 +142,7 @@ final class LaunchTests: XCTestCase {
         back.tap()
         app.buttons[AccessibilityIdentifier.Sidebar.items].tap()
 
-        XCTAssertTrue(app.scrollFeed(toShow: code))
+        XCTAssertTrue(app.scrollDown(toShow: code))
         code.tap()
         let done = app.buttons[AccessibilityIdentifier.Detail.done]
         XCTAssertTrue(done.appears(within: 5))

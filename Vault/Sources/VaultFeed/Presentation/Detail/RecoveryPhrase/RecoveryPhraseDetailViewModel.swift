@@ -99,6 +99,11 @@ public final class RecoveryPhraseDetailViewModel: DetailViewModel {
         areWordsRevealed = false
     }
 
+    /// Checks a copy the user wrote down against the phrase as it was last saved.
+    public func makeWrittenCopyCheck() -> WrittenCopyCheckViewModel {
+        WrittenCopyCheckViewModel(original: .recoveryPhrase(editingModel.initialDetail.makeRecoveryPhrase()))
+    }
+
     public var allTags: [VaultItemTag] {
         dataModel.allTags
     }

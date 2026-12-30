@@ -21,7 +21,7 @@ final class EncryptedNoteTests: XCTestCase {
 
         XCTAssertTrue(app.buttons.matching(identifier: AccessibilityIdentifier.Feed.encryptedItem).firstMatch
             .appears(within: 10))
-        XCTAssertTrue(app.scrollFeed(toShow: note))
+        XCTAssertTrue(app.scrollDown(toShow: note))
         note.tap()
         XCTAssertTrue(password.appears(within: 5))
 
