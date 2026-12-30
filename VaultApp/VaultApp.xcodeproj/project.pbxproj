@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		1C1318072AD75008006F14F5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1C1317FB2AD75008006F14F5 /* Assets.xcassets */; };
+		1CF1780000000000000000A2 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 1CF1780000000000000000A1 /* InfoPlist.xcstrings */; };
 		1C2856652ADFF39800DA4AA9 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1C1317FE2AD75008006F14F5 /* Preview Assets.xcassets */; };
 		1C45B07C2ADFE8BE00197B32 /* VaultAppMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C45B07B2ADFE8BE00197B32 /* VaultAppMain.swift */; };
 		1C4688E32FC8D77F004E2279 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C4688E22FC8D77F004E2279 /* WidgetKit.framework */; };
@@ -108,6 +109,7 @@
 		1C1317FB2AD75008006F14F5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1C1317FE2AD75008006F14F5 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		1C1318012AD75008006F14F5 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		1CF1780000000000000000A1 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		1C45B07B2ADFE8BE00197B32 /* VaultAppMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAppMain.swift; sourceTree = "<group>"; };
 		1C4688E12FC8D77F004E2279 /* VaultWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VaultWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1C4688E22FC8D77F004E2279 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
@@ -259,6 +261,7 @@
 				1C1317FB2AD75008006F14F5 /* Assets.xcassets */,
 				1C1317FD2AD75008006F14F5 /* Preview Content */,
 				1C1318012AD75008006F14F5 /* Info.plist */,
+				1CF1780000000000000000A1 /* InfoPlist.xcstrings */,
 			);
 			path = VaultApp;
 			sourceTree = "<group>";
@@ -653,6 +656,7 @@
 			files = (
 				1C2856652ADFF39800DA4AA9 /* Preview Assets.xcassets in Resources */,
 				1C1318072AD75008006F14F5 /* Assets.xcassets in Resources */,
+				1CF1780000000000000000A2 /* InfoPlist.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

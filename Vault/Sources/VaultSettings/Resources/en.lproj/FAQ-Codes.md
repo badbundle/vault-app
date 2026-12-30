@@ -32,10 +32,11 @@ Afterwards, make a new backup of Vault, as your older ones don't have these code
 
 Some apps can send what they hold straight to another app on the same device. In Apple's Passwords app on an iPhone or iPad:
 
-1. Open the menu, choose **Export Data to Another App**, and choose Vault.
-2. Vault opens. Unlock it, then choose which codes to add.
+1. Open the menu, choose **Export Data to Another App**, then choose the accounts whose codes you want.
+2. Choose Vault, and continue in Vault.
+3. Unlock Vault if it's locked, then choose which codes to add.
 
-If Vault isn't listed, turn on its AutoFill first: open the **Settings** app, go to **General**, then **AutoFill & Passwords**, and turn on Vault. Other apps have their own name for this, and not every app can do it.
+Other apps have their own name for this, and not every app can do it.
 
 Vault only takes in codes. The other app may send your passwords, passkeys and notes too: Vault leaves them out, says how many there were, and keeps nothing of them but the user name that goes with a code. It only works one way, as Vault never sends your items to another app.
 
