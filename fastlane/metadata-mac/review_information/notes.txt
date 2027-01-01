@@ -25,6 +25,12 @@ SECURITY FEATURES
 BACKUPS
 - Backups, in the sidebar, saves the whole vault as an encrypted PDF once a backup password is set, and restores one from the file.
 - Backups > Check a Backup opens a backup PDF with its password to confirm it would restore. It changes nothing in the vault. Since 2.4 it also shows the backup's seal, a badge and code that match the ones printed on the PDF.
+- Backups > Split Backup (new in 2.5) makes three sheets to print or save, after the backup password is typed. Any two of them open a backup in place of its password: choose Use Split Backup where Vault asks for it, and add two sheets from images or PDFs.
+
+IMPORTING CODES (new in 2.5)
+- When adding a code, Import from Google Authenticator reads the QR codes of that app's export, on the device.
+- Vault is listed when another app, such as Apple's Passwords, exports to another app through the system (Credential Exchange). It takes in one-time codes only, after the user reviews them, and never exports this way.
+- An otpauth:// link opened in Vault fills in a new code for the user to save. Nothing is saved without that.
 
 AUTOFILL AND WIDGETS
 - In System Settings > General > AutoFill & Passwords, turn on Vault to fill one-time codes in Safari.

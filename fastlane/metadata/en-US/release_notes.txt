@@ -1,10 +1,8 @@
-New: Backup Seal. Every backup now has a seal, a colored badge and a short code, printed on its PDF and shown when you check or restore it, so you know it's the one you meant.
+New: Split Backup. Print three sheets, any two of which open your backups if you forget the backup password, or if someone you trust needs to. One sheet on its own says nothing about the password.
 
-- PDF backups number every QR code, and scanning shows which ones are left.
-- Check a Backup says how a backup is protected, and warns if it uses older encryption.
-- If part of a vault is damaged, Vault opens what it can and keeps a copy of the original.
-- Buttons in forms are now clear rows with icons.
-- Editing an item now opens in its own sheet, with smoother animations.
-- Fixed: auto-backup could miss some changes, such as using a counter-based code or moving an item.
-- Fixed: Vault could stay unlocked if you locked your iPhone while setting an App Lock Password.
-- Fixed: merging a backup or using a widget could show a counter-based code that was already used.
+- Import your codes from Google Authenticator, by scanning its export or choosing images of it.
+- Import codes from Apple's Passwords and other apps that can send them, with no file in between.
+- Open a site's setup link in Vault to fill in a new code.
+- Check a Written Copy tells you whether the recovery phrase or private key you wrote down is right.
+- Suggest a Password picks six random words wherever you set a password.
+- About lists the memory protections that are on.
