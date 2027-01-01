@@ -33,6 +33,7 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
     @State private var isEditorOnly: Bool
     @State private var isError = false
     @Environment(\.itemShown) private var itemShown
+    @Environment(\.itemEditing) private var itemEditing
 
     init(
         viewModel: ChildViewModel,
@@ -82,6 +83,9 @@ struct VaultItemDetailView<ChildViewModel: DetailViewModel, ContentsView: View, 
         .onReceive(viewModel.didEncounterErrorPublisher()) { error in
             currentError = error
             isError = true
+        }
+        .onChange(of: viewModel.isInEditMode, initial: true) { _, isInEditMode in
+            itemEditing?.isEditing = isInEditMode
         }
         .onChange(of: viewModel.isInEditMode) { _, isInEditMode in
             // Saved or cancelled, with no page to go back to. A new item says it's finished itself.

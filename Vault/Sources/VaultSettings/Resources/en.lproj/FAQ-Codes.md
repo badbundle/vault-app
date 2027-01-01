@@ -27,3 +27,11 @@ Delete them as soon as you're done, and from Recently Deleted too. If your photo
 
 Check that Vault's codes work before you delete anything from Google Authenticator.
 Afterwards, make a new backup of Vault, as your older ones don't have these codes.
+
+## Can I open a site's setup link in Vault?
+
+Yes. Many sites show a setup link beside their QR code, for when you're setting up codes on the device you're holding. Opening it in Vault fills in a new code, for you to check and save. Nothing is saved until you do, as any web page can show a link like this.
+
+If Vault is locked, unlock it and the new code opens. If you leave Vault without unlocking it, the link is forgotten. If you're editing an item, save or cancel it, then open the link again.
+
+Your iPhone or iPad opens setup links in Apple's Passwords app until you choose another. To choose Vault, open the **Settings** app, go to **General**, then **AutoFill & Passwords**, and set **Set Up Codes In** to Vault. The setting is also for setup QR codes that you scan outside Vault. On the Mac, look for it in System Settings, in the same place. If a link still opens another app, scan the QR code in Vault or enter the key instead.

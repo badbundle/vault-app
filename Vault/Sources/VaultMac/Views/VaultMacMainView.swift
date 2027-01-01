@@ -11,6 +11,7 @@ struct VaultMacMainView: View {
     var localSettings: LocalSettings
     var authentication: DeviceAuthenticationService
     var keyDeriverFactory: any VaultKeyDeriverFactory
+    var setupLinks: SetupLinkInbox
 
     /// Goes up each time Find (⌘F) asks for the search field.
     @State private var searchFocusRequest = 0
@@ -25,6 +26,9 @@ struct VaultMacMainView: View {
     /// The item that's asking whether to delete it, if one is.
     @State private var pendingDeletion: VaultItem.Metadata?
     @State private var deletionProblem: String?
+    @State private var isShowingUnusableLink = false
+    /// Over the editor that a setup link was opened during.
+    @State private var isShowingIgnoredLink = false
     @Environment(\.vaultMacItemPreviews) private var previews
     @Environment(\.vaultMacCopy) private var copy
 
@@ -33,11 +37,13 @@ struct VaultMacMainView: View {
         localSettings: LocalSettings,
         authentication: DeviceAuthenticationService,
         keyDeriverFactory: any VaultKeyDeriverFactory,
+        setupLinks: SetupLinkInbox,
     ) {
         _feed = State(initialValue: feed)
         self.localSettings = localSettings
         self.authentication = authentication
         self.keyDeriverFactory = keyDeriverFactory
+        self.setupLinks = setupLinks
     }
 
     private var dataModel: VaultDataModel {
@@ -105,12 +111,23 @@ struct VaultMacMainView: View {
                 localSettings: localSettings,
                 close: { editorRequest = nil },
             )
+            .alert(SetupLink.ignoredTitle, isPresented: $isShowingIgnoredLink) {
+                Button("OK") {}
+            } message: {
+                Text(SetupLink.ignoredMessage)
+            }
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: VaultMacScreenshotMode.closeSheets)) { _ in
             editorRequest = nil
         }
         #endif
+        .onChange(of: setupLinks.ready, initial: true) { openSetupLinkIfReady() }
+        .alert(SetupLink.unusableTitle, isPresented: $isShowingUnusableLink) {
+            Button("OK") {}
+        } message: {
+            Text(SetupLink.unusableMessage)
+        }
         .environment(\.vaultMacEdit, openEditor)
         .environment(\.vaultMacDelete, VaultMacDeleteAction { pendingDeletion = $0 })
         // There's no undo and no history: once deleted, an item is gone (C6).
@@ -175,6 +192,17 @@ struct VaultMacMainView: View {
             try await dataModel.delete(itemID: metadata.id)
         } catch {
             deletionProblem = error.localizedDescription
+        }
+    }
+
+    /// Fills in a new code from a site's setup link, for the user to check and save. It's never saved for them, and
+    /// never takes the place of an item that's being edited or made.
+    private func openSetupLinkIfReady() {
+        guard let link = setupLinks.take() else { return }
+        switch link.outcome(isEditingItem: editorRequest != nil) {
+        case let .newCode(code): editorRequest = .newCodeFromLink(code)
+        case .ignored: isShowingIgnoredLink = true
+        case .unusable: isShowingUnusableLink = true
         }
     }
 

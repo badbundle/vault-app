@@ -15,7 +15,8 @@ public struct OTPAuthURIDecoder {
     public init() {}
 
     public func decode(uri: OTPAuthURI) throws -> OTPAuthCode {
-        guard let scheme = uri.scheme, scheme == OTPAuthURI.otpAuthScheme else {
+        // A URL's scheme is the same in any case (RFC 3986, section 3.1).
+        guard let scheme = uri.scheme, scheme.lowercased() == OTPAuthURI.otpAuthScheme else {
             throw URIDecodingError.invalidScheme
         }
         let label = try decodeLabel(uri: uri)

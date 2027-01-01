@@ -1,11 +1,14 @@
 import Foundation
 import SwiftUI
+import VaultCore
 import VaultFeed
 
 struct VaultDetailCreateView<
     PreviewGenerator: VaultItemPreviewViewGenerator<VaultItem.Payload>,
 >: View {
     var creatingItem: CreatingItem
+    /// The new code's key and names, if they came from a site's setup link.
+    var initialCode: OTPAuthCode?
     var previewGenerator: PreviewGenerator
     var copyActionHandler: any VaultItemCopyActionHandler
     @Binding var navigationPath: NavigationPath
@@ -19,6 +22,7 @@ struct VaultDetailCreateView<
         switch creatingItem {
         case .otpCode:
             OTPCodeDetailView(
+                initialCode: initialCode,
                 newCodeWithEditor: VaultDataModelEditorAdapter(
                     dataModel: dataModel,
                     keyDeriverFactory: injector.vaultKeyDeriverFactory,

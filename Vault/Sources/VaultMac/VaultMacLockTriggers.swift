@@ -29,6 +29,7 @@ final class VaultMacLockTriggers {
     private let appLock: AppLockService
     private let authentication: DeviceAuthenticationService
     private let frontApplication: @MainActor () -> NSRunningApplication?
+    private let didLeave: @MainActor () -> Void
     private let sleep: @Sendable (Duration) async throws -> Void
     private var observers = [(NotificationCenter, any NSObjectProtocol)]()
     /// Waits out the Require Unlock delay while another app is in front, then locks.
@@ -39,6 +40,7 @@ final class VaultMacLockTriggers {
     /// - Parameters:
     ///   - authentication: Whose prompts are Vault's own.
     ///   - frontApplication: The app in front, as Vault stops being the active app.
+    ///   - didLeave: Called when the user leaves Vault or the Mac locks, whether or not Vault locks yet.
     ///   - sleep: Waits for the Require Unlock delay. Tests make it return straight away.
     init(
         appLock: AppLockService,
@@ -47,11 +49,13 @@ final class VaultMacLockTriggers {
         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
         applicationCenter: NotificationCenter = .default,
         frontApplication: @escaping @MainActor () -> NSRunningApplication? = VaultMacLockTriggers.frontmostApplication,
+        didLeave: @escaping @MainActor () -> Void = {},
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     ) {
         self.appLock = appLock
         self.authentication = authentication
         self.frontApplication = frontApplication
+        self.didLeave = didLeave
         self.sleep = sleep
         for name in Self.lockingDistributedNotifications {
             observe(name, in: distributedCenter) { $0.deviceWillLock() }
@@ -119,6 +123,7 @@ final class VaultMacLockTriggers {
 
     private func deviceWillLock() {
         delayedLock?.cancel()
+        didLeave()
         appLock.deviceWillLock()
     }
 
@@ -141,6 +146,7 @@ final class VaultMacLockTriggers {
     /// Another app is in front: Vault locks now, or once the delay has passed while it's still behind.
     private func userDidLeave() {
         isBehindItsOwnPrompt = false
+        didLeave()
         appLock.scenePhaseDidChange(to: .background)
         delayedLock?.cancel()
         guard appLock.isEnabled, !appLock.isLocked else { return }

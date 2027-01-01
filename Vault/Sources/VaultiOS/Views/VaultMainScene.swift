@@ -15,6 +15,8 @@ public struct VaultMainScene: Scene {
     @State private var vaultDataModel: VaultDataModel = VaultRoot.vaultDataModel
     @State private var injector: VaultInjector = VaultRoot.vaultInjector
     @State private var pendingOpenItemDetail: Identifier<VaultItem>?
+    /// A site's setup link that was opened in Vault, until it's shown.
+    @State private var setupLinks = SetupLinkInbox()
     @State private var isRecommendingPassword: Bool
     @State private var interruptedErase = VaultRoot.interruptedErase
     #if DEBUG
@@ -71,9 +73,16 @@ public struct VaultMainScene: Scene {
                 // Out here to be heard while the app is locked: what a link
                 // opens waits until the app is unlocked.
                 .onOpenURL { url in
+                    // Any web page can open one of these. It's kept in memory only, and never logged.
+                    guard !setupLinks.open(url, appLock: appLockService) else { return }
                     appLockService.performWhenUnlocked {
                         handle(url: url)
                     }
+                }
+                .onReceive(NotificationCenter.default
+                    .publisher(for: UIApplication.didEnterBackgroundNotification))
+                { _ in
+                    setupLinks.drop()
                 }
                 // A code chosen in Spotlight opens its page (VAULT-72).
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
@@ -100,6 +109,8 @@ public struct VaultMainScene: Scene {
             vaultDataModel: vaultDataModel,
             injector: injector,
             pendingOpenItemDetail: $pendingOpenItemDetail,
+            // Waits for the sheet a new vault opens with, which another can't open over.
+            setupLinks: isRecommendingPassword ? nil : setupLinks,
             initialSelection: initialSelection,
             ratingRequestPolicy: VaultRoot.ratingRequestPolicy,
         )

@@ -1,5 +1,7 @@
 import Combine
 import SwiftUI
+import Toasts
+import VaultCore
 import VaultFeed
 import VaultRatings
 import VaultSettings
@@ -13,6 +15,7 @@ struct VaultListView<
     var copyActionHandler: any VaultItemCopyActionHandler
     var previewActionHandler: any VaultItemPreviewActionHandler
     @Binding var pendingOpenItemDetail: Identifier<VaultItem>?
+    var setupLinks: SetupLinkInbox?
     let openDetailSubject = PassthroughSubject<VaultItemEncryptionPayload, Never>()
 
     init(
@@ -21,12 +24,14 @@ struct VaultListView<
         copyActionHandler: any VaultItemCopyActionHandler,
         previewActionHandler: any VaultItemPreviewActionHandler,
         pendingOpenItemDetail: Binding<Identifier<VaultItem>?> = .constant(nil),
+        setupLinks: SetupLinkInbox? = nil,
     ) {
         self.localSettings = localSettings
         self.viewGenerator = viewGenerator
         self.copyActionHandler = copyActionHandler
         self.previewActionHandler = previewActionHandler
         _pendingOpenItemDetail = pendingOpenItemDetail
+        self.setupLinks = setupLinks
     }
 
     @Environment(VaultDataModel.self) private var dataModel
@@ -38,12 +43,18 @@ struct VaultListView<
     /// The item the user has open, or has just closed, to ask for a rating a moment after.
     @State private var itemVisit = ItemVisit()
     @State private var itemShownID = UUID()
+    /// Whether the item in the sheet is being edited, which a setup link never replaces.
+    @State private var itemEditing = ItemEditingState()
+    @State private var isShowingUnusableLink = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.presentToast) private var presentToast
 
     enum Modal: Hashable, IdentifiableSelf {
         case detail(Identifier<VaultItem>, VaultItem, DerivedEncryptionKey?)
         /// The new-item sheet, on the choice of what to make, or on making `CreatingItem` straight away.
         case creatingItem(CreatingItem?)
+        /// The new-item sheet, on a code filled in from a site's setup link.
+        case codeFromLink(OTPAuthCode)
     }
 
     var body: some View {
@@ -80,18 +91,18 @@ struct VaultListView<
                 // An item's page, filling a window held open like a book, is kept to one page of it.
                 .keepsToOnePageOfTheCrease()
                 .environment(\.itemShown, ItemShownAction(id: itemShownID) { itemVisit.didShowItem() })
+                .environment(\.itemEditing, itemEditing)
             case let .creatingItem(item):
                 // Choosing the kind of item is the sheet's first step, unless it was chosen already.
-                NavigationStack(path: $navigationPath) {
-                    CreateItemFlowView(
-                        previewGenerator: viewGenerator,
-                        copyActionHandler: copyActionHandler,
-                        navigationPath: $navigationPath,
-                        flow: CreateItemFlow(creatingItem: item),
-                    )
-                }
-                .keepsToOnePageOfTheCrease()
+                newItemSheet(CreateItemFlow(creatingItem: item))
+            case let .codeFromLink(code):
+                newItemSheet(CreateItemFlow(creatingItem: .otpCode), initialCode: code)
             }
+        }
+        .alert(SetupLink.unusableTitle, isPresented: $isShowingUnusableLink) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(SetupLink.unusableMessage)
         }
         .onReceive(openDetailSubject, perform: { vaultItemEncryptedPayload in
             let item = vaultItemEncryptedPayload.decryptedItem
@@ -99,6 +110,7 @@ struct VaultListView<
         })
         .onChange(of: modal) { oldValue, newValue in
             // When the detail modal is dismissed, exit editing mode.
+            itemEditing.isEditing = false
             if newValue == nil {
                 vaultItemFeedState.isEditing = false
                 itemVisit.didClose(wentWell: isGoodMomentToAskForRating(afterClosing: oldValue))
@@ -117,6 +129,10 @@ struct VaultListView<
         .onAppear {
             viewGenerator.didAppear()
             openPendingItemDetailIfPossible()
+            openSetupLinkIfReady()
+        }
+        .onChange(of: setupLinks?.ready) { _, _ in
+            openSetupLinkIfReady()
         }
         .onChange(of: pendingOpenItemDetail) { _, _ in
             openPendingItemDetailIfPossible()
@@ -160,6 +176,48 @@ struct VaultListView<
                 modal = .detail(id, item, nil)
             },
         )
+    }
+
+    private func newItemSheet(_ flow: CreateItemFlow, initialCode: OTPAuthCode? = nil) -> some View {
+        NavigationStack(path: $navigationPath) {
+            CreateItemFlowView(
+                previewGenerator: viewGenerator,
+                copyActionHandler: copyActionHandler,
+                navigationPath: $navigationPath,
+                flow: flow,
+                initialCode: initialCode,
+            )
+        }
+        .keepsToOnePageOfTheCrease()
+    }
+
+    /// Fills in a new code from a site's setup link, for the user to check and save. It's never saved for them, and
+    /// never takes the place of an item that's being edited or made.
+    private func openSetupLinkIfReady() {
+        guard let link = setupLinks?.take() else { return }
+        switch link.outcome(isEditingItem: isEditingItem) {
+        case let .newCode(code):
+            modal = .codeFromLink(code)
+        case .ignored:
+            presentToast(ToastValue(
+                icon: Image(systemName: "pencil.circle.fill"),
+                message: SetupLink.ignoredTitle,
+            ))
+            AccessibilityNotification.Announcement(SetupLink.ignoredMessage).post()
+        case .unusable where modal != nil:
+            // An alert can't show over the item's sheet.
+            presentToast(ToastValue(icon: Image(systemName: "link"), message: SetupLink.unusableTitle))
+        case .unusable:
+            isShowingUnusableLink = true
+        }
+    }
+
+    private var isEditingItem: Bool {
+        switch modal {
+        case .creatingItem, .codeFromLink: true
+        case .detail: itemEditing.isEditing
+        case nil: false
+        }
     }
 
     private func openPendingItemDetailIfPossible() {

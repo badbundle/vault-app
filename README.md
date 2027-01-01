@@ -45,7 +45,7 @@ Vault is an open-source iPhone, iPad and Mac app for the secrets you can't affor
 
 - Notes in plain text or Markdown, with tags and instant search. Images in notes are never loaded.
 - Lock any item behind Face ID, Touch ID or the passcode, and encrypt a note with a password of its own.
-- Time-based (TOTP) and counter-based (HOTP) codes, added by scanning a QR code or typing in the secret, or imported from Google Authenticator's export.
+- Time-based (TOTP) and counter-based (HOTP) codes, added by scanning a QR code, opening a site's setup link or typing in the secret, or imported from Google Authenticator's export.
 - Tap a code to copy it, or to open its details. Copies are cleared after 1 minute by default, and stay on the device unless you allow Universal Clipboard.
 - AutoFill for one-time codes, QuickType suggestions for the codes you choose, and widgets on the Home Screen, the Lock Screen and in StandBy.
 - Show Next Code near the end of a code's countdown, and Show in Spotlight, which is off by default and works only while App Lock is off.

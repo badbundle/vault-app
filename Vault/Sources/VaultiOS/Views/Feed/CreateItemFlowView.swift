@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import VaultCore
 import VaultFeed
 
 /// The new-item sheet: choosing what kind of item to make, then making it, as the steps of one sheet.
@@ -17,6 +18,8 @@ struct CreateItemFlowView<PreviewGenerator: VaultItemPreviewViewGenerator<VaultI
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var flow: CreateItemFlow
+    /// The code to make, if it came from a site's setup link, until the user goes back to choose what to make.
+    @State private var initialCode: OTPAuthCode?
     /// The kind of item on screen, or `nil` for the choice. Follows the flow a moment later, so the outgoing screen
     /// can take on the new direction before it leaves.
     @State private var displayedItem: CreatingItem?
@@ -31,11 +34,13 @@ struct CreateItemFlowView<PreviewGenerator: VaultItemPreviewViewGenerator<VaultI
         copyActionHandler: any VaultItemCopyActionHandler,
         navigationPath: Binding<NavigationPath>,
         flow: CreateItemFlow = .init(),
+        initialCode: OTPAuthCode? = nil,
     ) {
         self.previewGenerator = previewGenerator
         self.copyActionHandler = copyActionHandler
         _navigationPath = navigationPath
         _flow = State(initialValue: flow)
+        _initialCode = State(initialValue: initialCode)
         _displayedItem = State(initialValue: flow.creatingItem)
     }
 
@@ -44,6 +49,7 @@ struct CreateItemFlowView<PreviewGenerator: VaultItemPreviewViewGenerator<VaultI
             if let displayedItem {
                 VaultDetailCreateView(
                     creatingItem: displayedItem,
+                    initialCode: initialCode,
                     previewGenerator: previewGenerator,
                     copyActionHandler: copyActionHandler,
                     navigationPath: $navigationPath,
@@ -55,6 +61,7 @@ struct CreateItemFlowView<PreviewGenerator: VaultItemPreviewViewGenerator<VaultI
                 .transition(transition)
             } else {
                 CreateItemPickerView { item in
+                    initialCode = nil
                     flow.choose(item)
                 }
                 .environment(\.fittedSheetHeightReporter, heightReporter(for: nil))

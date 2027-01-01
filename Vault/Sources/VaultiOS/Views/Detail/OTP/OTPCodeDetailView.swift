@@ -46,9 +46,10 @@ struct OTPCodeDetailView<PreviewGenerator: VaultItemPreviewViewGenerator<VaultIt
         #endif
     }
 
-    /// A new code, starting from scanning or entering its key, and locked and offered in QuickType as
-    /// `newItemDefaults` say.
+    /// A new code, starting from scanning or entering its key, or from naming it if it came with one. It's locked and
+    /// offered in QuickType as `newItemDefaults` say.
     init(
+        initialCode: OTPAuthCode? = nil,
         newCodeWithEditor editor: any OTPCodeDetailEditor,
         navigationPath: Binding<NavigationPath>,
         dataModel: VaultDataModel,
@@ -58,7 +59,11 @@ struct OTPCodeDetailView<PreviewGenerator: VaultItemPreviewViewGenerator<VaultIt
         presentationMode: Binding<PresentationMode>?,
     ) {
         self.init(
-            viewModel: .init(mode: .creating(defaults: newItemDefaults), dataModel: dataModel, editor: editor),
+            viewModel: .init(
+                mode: .creating(initialCode: initialCode, defaults: newItemDefaults),
+                dataModel: dataModel,
+                editor: editor,
+            ),
             navigationPath: navigationPath,
             previewGenerator: previewGenerator,
             copyActionHandler: copyActionHandler,
