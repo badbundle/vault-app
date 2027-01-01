@@ -58,6 +58,11 @@ struct VaultMacFirstLaunchView: View {
                     .font(.callout)
                     .foregroundStyle(isShowingProblem ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .accessibilityIdentifier("first-launch.hint")
+                VaultMacSuggestPasswordButton { password in
+                    viewModel.useSuggestedPassword(password)
+                    focusedField = .confirmation
+                }
+                .controlSize(.regular)
             }
             .textFieldStyle(.roundedBorder)
             .controlSize(.large)

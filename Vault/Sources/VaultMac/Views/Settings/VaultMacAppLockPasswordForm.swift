@@ -63,6 +63,7 @@ struct VaultMacAppLockPasswordForm: View {
                         text: $viewModel.confirmation,
                         identifier: "settings.password.confirm",
                     )
+                    VaultMacSuggestPasswordButton(usePassword: viewModel.useSuggestedPassword)
                 }
             } footer: {
                 Text(message(wait: wait))

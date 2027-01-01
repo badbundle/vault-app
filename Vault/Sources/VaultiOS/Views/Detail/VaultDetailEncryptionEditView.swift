@@ -14,6 +14,7 @@ struct VaultDetailEncryptionEditView: View {
     var didRemoveEncryption: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var isConfirmFocused: Bool
 
     var doPasswordsMatch: Bool {
         newEncryptionPassword == newEncryptionPasswordConfirm
@@ -87,6 +88,13 @@ struct VaultDetailEncryptionEditView: View {
                     status: .passwordConfirmation(matches: doPasswordsMatch),
                 )
                 .secretTextInput(.verbatim)
+                .focused($isConfirmFocused)
+            }
+
+            SuggestPasswordRow { password in
+                newEncryptionPassword = password
+                newEncryptionPasswordConfirm = ""
+                isConfirmFocused = true
             }
         }
 

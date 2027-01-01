@@ -3,6 +3,7 @@ import Foundation
 import FoundationExtensions
 import TestHelpers
 import Testing
+import VaultCore
 import VaultKeygen
 @testable import VaultFeed
 
@@ -32,6 +33,27 @@ struct BackupKeyChangeViewModelTests {
 
         #expect(sut.newPassword == .success)
         #expect(deriver.qualitiesOfService == [QOS_CLASS_USER_INITIATED])
+    }
+
+    /// A suggested password meets the rules, but it has to be typed again before it can be set: that shows it was
+    /// written down.
+    @Test
+    func useSuggestedPassword_fillsOnlyThePassword() throws {
+        let sut = makeSUT()
+        sut.newlyEnteredPassword = "typed before"
+        sut.newlyEnteredPasswordConfirm = "typed before"
+        let suggestion = try #require(SuggestedPassword.random()).password
+
+        sut.useSuggestedPassword(suggestion)
+
+        #expect(sut.newlyEnteredPassword == suggestion)
+        #expect(sut.newPasswordProblem == nil)
+        #expect(sut.newlyEnteredPasswordConfirm.isEmpty)
+        #expect(!sut.canSetBackupPassword)
+
+        sut.newlyEnteredPasswordConfirm = suggestion
+
+        #expect(sut.canSetBackupPassword)
     }
 
     @Test

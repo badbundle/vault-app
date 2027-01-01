@@ -20,6 +20,8 @@ To restore a backup, on this device or another, you enter the password that back
 Your password is the only thing protecting your backups, so treat it like the master password for a password manager: long, unique and not used anywhere else.
 A few random words strung together make a good start.
 
+**Suggest a Password** picks six for you, at random from a list of thousands. Write them down before you use them: Vault shows them once, can't show them again, and asks you to type them in to confirm. Keep the paper somewhere safe, away from your backups.
+
 Like the App Lock Password, it has to be at least 8 characters, and not only numbers. A password you set before this was required keeps working.
 
 ## What if I forget it?

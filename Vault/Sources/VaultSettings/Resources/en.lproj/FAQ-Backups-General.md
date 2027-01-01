@@ -39,7 +39,7 @@ This can be saved to a safe place like your iCloud drive–or you can print this
 
 You should try to keep any backups safe, but it's not the end of the world if this falls into the wrong hands.
 All backups created by Vault are required to be encrypted, meaning someone cannot retrieve the data from your backup without knowing the password used to encrypt the backup.
-That's why the password needs to be a good one: Vault asks for at least 8 characters, and not only numbers, and a few random words are better still.
+That's why the password needs to be a good one: Vault asks for at least 8 characters, and not only numbers, and a few random words are better still. **Suggest a Password** picks some for you to write down.
 
 The PDF shows that it's a Vault backup, when it was made, how many pages and QR codes it has, and your password hint, if you wrote one.
 Nothing else in it can be read without the password.

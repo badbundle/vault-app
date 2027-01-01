@@ -35,6 +35,47 @@ final class LaunchTests: XCTestCase {
         XCTAssertFalse(offer.exists)
     }
 
+    /// A suggested password fills in the new password and moves on to confirming it, then unlocks the vault as it was
+    /// shown.
+    @MainActor
+    func test_newVault_suggestedPasswordUnlocksItOnRelaunch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-vault", "fresh"]
+        app.launch()
+        let offer = app.buttons[AccessibilityIdentifier.AppLock.offerPassword]
+        XCTAssertTrue(offer.appears(within: 10))
+        offer.tap()
+        let suggest = app.buttons[AccessibilityIdentifier.SuggestedPassword.suggest]
+        XCTAssertTrue(app.scrollFeed(toShow: suggest))
+        suggest.tap()
+        let words = app.descendants(matching: .any)[AccessibilityIdentifier.SuggestedPassword.words]
+        XCTAssertTrue(words.appears(within: 5))
+        let first = words.label
+        app.buttons[AccessibilityIdentifier.SuggestedPassword.another].tap()
+        XCTAssertNotEqual(words.label, first)
+        // VoiceOver reads the words with a comma between each, and they're typed with a hyphen.
+        let password = words.label.replacingOccurrences(of: ", ", with: "-")
+        XCTAssertEqual(password.split(separator: "-").count, 6)
+        let use = app.buttons[AccessibilityIdentifier.SuggestedPassword.use]
+        use.tap()
+        XCTAssertTrue(use.disappears(within: 5))
+        // The keyboard is already on the confirmation, so there's no tap: typing fails if it isn't.
+        let confirmation = app.secureTextFields[AccessibilityIdentifier.AppLock.confirmPassword]
+        XCTAssertTrue(confirmation.appears(within: 5))
+        confirmation.typeText(password + "\n")
+        let done = app.buttons[AccessibilityIdentifier.AppLock.passwordDone]
+        XCTAssertTrue(done.appears(within: 10))
+        done.tap()
+
+        app.relaunch(authentication: [.allow])
+        let unlockPassword = app.secureTextFields[AccessibilityIdentifier.AppLock.password]
+        XCTAssertTrue(unlockPassword.appears(within: 10))
+        unlockPassword.tap()
+        unlockPassword.typeText(password)
+        app.buttons[AccessibilityIdentifier.AppLock.unlock].tap()
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+
     @MainActor
     func test_newVault_canSkipPasswordAndReopenWithoutAnotherOffer() throws {
         let app = XCUIApplication()

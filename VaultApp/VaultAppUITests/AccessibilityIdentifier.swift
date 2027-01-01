@@ -58,6 +58,14 @@ enum AccessibilityIdentifier {
         static let wrongPasswordMessage = "app-lock.message.wrong-password"
     }
 
+    enum SuggestedPassword {
+        /// The row that offers one, on every form that sets a password.
+        static let suggest = "suggest-password"
+        static let words = "suggested-password.words"
+        static let another = "suggested-password.another"
+        static let use = "suggested-password.use"
+    }
+
     /// What the app shows once it's prepared a `TestVault`.
     static let testVaultPrepared = "ui-test-vault.prepared"
 

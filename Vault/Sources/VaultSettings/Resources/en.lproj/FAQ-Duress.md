@@ -4,6 +4,8 @@ To set one, turn on the App Lock Password in Settings, open it, choose **Set Dur
 
 Use a duress password you've never used in Vault. If it happens to open another vault too, the new, empty vault opens instead, and that other vault can't be opened any more.
 
+If you write it down, don't write what it's for.
+
 ## Can anyone tell there's another vault?
 
 Not from Vault itself. Every vault is kept in the same file, which always has room for sixteen whether you use one or several, and unlocking takes the same time whichever password you enter.
