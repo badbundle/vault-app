@@ -3,12 +3,14 @@ import VaultCore
 import VaultFeed
 import VaultSettings
 
-/// What an editor sheet is open for: a new item of a kind, an existing one, decrypted if it's encrypted, or checking a
-/// written copy of one.
+/// What an editor sheet is open for: a new item of a kind, codes from another app, an existing item, decrypted if it's
+/// encrypted, or checking a written copy of one.
 enum VaultMacEditorRequest: Identifiable {
     case newCode
     /// A new code, filled in from a site's setup link.
     case newCodeFromLink(OTPAuthCode)
+    /// Codes that another app sent, to choose from.
+    case importCodes(token: UUID)
     case newNote
     case newRecoveryPhrase
     case newPrivateKey
@@ -22,6 +24,7 @@ enum VaultMacEditorRequest: Identifiable {
         switch self {
         case .newCode: "new-code"
         case .newCodeFromLink: "new-code-from-link"
+        case let .importCodes(token): "import-codes-\(token)"
         case .newNote: "new-note"
         case .newRecoveryPhrase: "new-recovery-phrase"
         case .newPrivateKey: "new-private-key"
@@ -81,6 +84,11 @@ struct VaultMacEditorSheet: View {
                     dataModel: dataModel,
                     editor: adapter,
                 ),
+                close: close,
+            )
+        case let .importCodes(token):
+            VaultMacCredentialExchangeImportView(
+                viewModel: .init(token: token, dataModel: dataModel, editor: adapter, defaults: defaults),
                 close: close,
             )
         case let .editCode(code, metadata):

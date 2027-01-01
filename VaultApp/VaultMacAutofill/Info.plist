@@ -18,6 +18,12 @@
 				<false/>
 				<key>ProvidesTextToInsert</key>
 				<false/>
+				<key>SupportedCredentialExchangeVersions</key>
+				<array>
+					<string>1.0</string>
+				</array>
+				<key>SupportsCredentialExchange</key>
+				<true/>
 				<key>ShowsConfigurationUI</key>
 				<false/>
 			</dict>

@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleName" : {
+      "comment" : "The app's name where the system uses its short one, such as when it asks whether to import codes into Vault. Without this it's the target's name, VaultApp.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vault"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import CoreSpotlight
 import SwiftUI
 import Toasts
@@ -15,8 +16,8 @@ public struct VaultMainScene: Scene {
     @State private var vaultDataModel: VaultDataModel = VaultRoot.vaultDataModel
     @State private var injector: VaultInjector = VaultRoot.vaultInjector
     @State private var pendingOpenItemDetail: Identifier<VaultItem>?
-    /// A site's setup link that was opened in Vault, until it's shown.
-    @State private var setupLinks = SetupLinkInbox()
+    /// What another app or a web page opened Vault for, until it's shown.
+    @State private var externalRequests = ExternalRequestInbox()
     @State private var isRecommendingPassword: Bool
     @State private var interruptedErase = VaultRoot.interruptedErase
     #if DEBUG
@@ -74,7 +75,7 @@ public struct VaultMainScene: Scene {
                 // opens waits until the app is unlocked.
                 .onOpenURL { url in
                     // Any web page can open one of these. It's kept in memory only, and never logged.
-                    guard !setupLinks.open(url, appLock: appLockService) else { return }
+                    guard !externalRequests.open(url, appLock: appLockService) else { return }
                     appLockService.performWhenUnlocked {
                         handle(url: url)
                     }
@@ -82,7 +83,11 @@ public struct VaultMainScene: Scene {
                 .onReceive(NotificationCenter.default
                     .publisher(for: UIApplication.didEnterBackgroundNotification))
                 { _ in
-                    setupLinks.drop()
+                    externalRequests.drop()
+                }
+                // Codes from another app wait too. The system only sends these once the user has chosen Vault there.
+                .onContinueUserActivity(ASCredentialExchangeActivity) { activity in
+                    externalRequests.open(activity, appLock: appLockService)
                 }
                 // A code chosen in Spotlight opens its page (VAULT-72).
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
@@ -110,7 +115,7 @@ public struct VaultMainScene: Scene {
             injector: injector,
             pendingOpenItemDetail: $pendingOpenItemDetail,
             // Waits for the sheet a new vault opens with, which another can't open over.
-            setupLinks: isRecommendingPassword ? nil : setupLinks,
+            externalRequests: isRecommendingPassword ? nil : externalRequests,
             initialSelection: initialSelection,
             ratingRequestPolicy: VaultRoot.ratingRequestPolicy,
         )

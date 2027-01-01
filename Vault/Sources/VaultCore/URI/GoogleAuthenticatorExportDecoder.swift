@@ -2,32 +2,6 @@ import Foundation
 
 /// One of the QR codes of an export from Google Authenticator, which can take several.
 public struct GoogleAuthenticatorExportPart: Equatable, Hashable, Sendable {
-    /// An account in the export that Vault can't make codes for, with what it's called, so the user can be told.
-    public struct UnsupportedAccount: Equatable, Hashable, Sendable {
-        public enum Reason: Equatable, Hashable, Sendable {
-            /// It has no key.
-            case noKey
-            /// It uses a hash Vault doesn't, such as MD5.
-            case algorithm
-            /// Its codes have a number of digits this version doesn't know.
-            case digits
-            /// It isn't a time-based or counter-based code.
-            case type
-            /// Its counter is one no code can have.
-            case counter
-        }
-
-        public var issuer: String
-        public var accountName: String
-        public var reason: Reason
-
-        public init(issuer: String, accountName: String, reason: Reason) {
-            self.issuer = issuer
-            self.accountName = accountName
-            self.reason = reason
-        }
-    }
-
     /// The same for every part of one export.
     public var exportID: Int64
     /// Which part this is, from zero.
@@ -35,14 +9,14 @@ public struct GoogleAuthenticatorExportPart: Equatable, Hashable, Sendable {
     /// How many parts the export has.
     public var count: Int
     public var codes: [OTPAuthCode]
-    public var unsupportedAccounts: [UnsupportedAccount]
+    public var unsupportedAccounts: [UnsupportedCodeAccount]
 
     public init(
         exportID: Int64,
         index: Int,
         count: Int,
         codes: [OTPAuthCode],
-        unsupportedAccounts: [UnsupportedAccount] = [],
+        unsupportedAccounts: [UnsupportedCodeAccount] = [],
     ) {
         self.exportID = exportID
         self.index = index
@@ -157,7 +131,7 @@ public struct GoogleAuthenticatorExportDecoder: Sendable {
     }
 
     private struct Unsupported: Error {
-        var account: GoogleAuthenticatorExportPart.UnsupportedAccount
+        var account: UnsupportedCodeAccount
     }
 
     private func decode(account data: Data) throws(DecodingError) -> Result<OTPAuthCode, Unsupported> {
@@ -183,7 +157,7 @@ public struct GoogleAuthenticatorExportDecoder: Sendable {
         }
         let label = Self.label(name: name, issuer: issuer)
 
-        func unsupported(_ reason: GoogleAuthenticatorExportPart.UnsupportedAccount.Reason)
+        func unsupported(_ reason: UnsupportedCodeAccount.Reason)
             -> Result<OTPAuthCode, Unsupported>
         {
             .failure(Unsupported(account: .init(issuer: label.issuer, accountName: label.accountName, reason: reason)))

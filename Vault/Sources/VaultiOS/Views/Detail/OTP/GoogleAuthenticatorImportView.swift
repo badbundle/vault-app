@@ -31,90 +31,69 @@ struct GoogleAuthenticatorImportView: View {
     }
 
     var body: some View {
+        form
+            .sensoryFeedback(.impact(weight: .light), trigger: scannedCount) { oldValue, newValue in
+                newValue > oldValue && newValue < (viewModel.scanningHandler.progress?.total ?? 0)
+            }
+            .sensoryFeedback(.success, trigger: viewModel.review?.state) { oldValue, newValue in
+                isSuccess(from: oldValue, to: newValue)
+            }
+            .task { await start() }
+            .onDisappear {
+                scanner.disable()
+            }
+            .onReceive(scanner.itemScannedPublisher()) { export in
+                Task { await viewModel.showReview(of: export) }
+            }
+            .onChange(of: viewModel.review?.state) { _, state in
+                if state == .done {
+                    didImport()
+                    dismiss()
+                }
+            }
+    }
+
+    /// Scans until there's an export to choose from, which there already is if the first code was all of it.
+    private func start() async {
+        await viewModel.onAppear()
+        if viewModel.review == nil {
+            scanner.startScanning()
+        }
+    }
+
+    /// Whether the last code has just been scanned, or the accounts added. Not after a save that failed.
+    private func isSuccess(
+        from oldState: CodeImportReviewViewModel.State?,
+        to newState: CodeImportReviewViewModel.State?,
+    ) -> Bool {
+        switch newState {
+        case .done: true
+        case .reviewing: oldState == nil
+        case .saving, nil: false
+        }
+    }
+
+    private var form: some View {
         Form {
-            switch viewModel.state {
-            case .scanning:
+            if let review = viewModel.review {
+                CodeImportReviewSections(viewModel: review)
+            } else {
                 scanSection
                 if let progress = viewModel.scanningHandler.progress {
                     progressSection(progress)
                 }
                 imageSection
-            case .reviewing, .saving, .done:
-                if viewModel.didFailToSave {
-                    failureSection
-                }
-                if viewModel.accounts.isNotEmpty {
-                    accountsSection
-                }
-                if viewModel.unsupportedAccounts.isNotEmpty {
-                    unsupportedSection
-                }
-                if viewModel.accounts.isEmpty, viewModel.unsupportedAccounts.isEmpty {
-                    emptySection
-                }
             }
         }
-        .navigationTitle(viewModel.state == .scanning ? "Google Authenticator" : "Choose Codes")
+        .navigationTitle(viewModel.review == nil ? "Google Authenticator" : "Choose Codes")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbar }
+        .toolbar { CodeImportToolbar(review: viewModel.review, cancel: { dismiss() }) }
         .interactiveDismissDisabled(viewModel.scanningHandler.hasPartialState)
         .animation(reduceMotion ? .easeInOut(duration: 0.25) : .snappy, value: scannedCount)
-        .sensoryFeedback(.impact(weight: .light), trigger: scannedCount) { oldValue, newValue in
-            newValue > oldValue && newValue < (viewModel.scanningHandler.progress?.total ?? 0)
-        }
-        .sensoryFeedback(.success, trigger: viewModel.state) { _, newValue in
-            newValue == .reviewing || newValue == .done
-        }
-        .task {
-            await viewModel.onAppear()
-            if viewModel.state == .scanning {
-                scanner.startScanning()
-            }
-        }
-        .onDisappear {
-            scanner.disable()
-        }
-        .onReceive(scanner.itemScannedPublisher()) { export in
-            Task { await viewModel.review(export) }
-        }
-        .onChange(of: viewModel.state) { _, state in
-            if state == .done {
-                didImport()
-                dismiss()
-            }
-        }
     }
 
     private var scannedCount: Int {
         viewModel.scanningHandler.progress?.scannedIndexes.count ?? 0
-    }
-
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button {
-                dismiss()
-            } label: {
-                Text("Cancel")
-                    .tint(.red)
-            }
-            .disabled(viewModel.state == .saving)
-        }
-        if viewModel.state != .scanning {
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
-                    Task { await viewModel.addSelectedAccounts() }
-                } label: {
-                    if viewModel.state == .saving {
-                        ProgressView()
-                    } else {
-                        Text(viewModel.selectedCount == 0 ? "Add" : "Add \(viewModel.selectedCount)")
-                    }
-                }
-                .disabled(!viewModel.canAdd)
-                .accessibilityIdentifier("google-authenticator-import.add")
-            }
-        }
     }
 
     // MARK: - Scanning
@@ -174,57 +153,6 @@ struct GoogleAuthenticatorImportView: View {
             Text(
                 "If Google Authenticator is on this device, take a screenshot of each code and choose it here. Delete the screenshots afterwards, and from Recently Deleted: anyone who has one can make your codes.",
             )
-        }
-    }
-
-    // MARK: - Reviewing
-
-    private var accountsSection: some View {
-        Section {
-            ForEach($viewModel.accounts) { $account in
-                Toggle(isOn: $account.isSelected) {
-                    TextAndSubtitle(title: account.title, subtitle: account.subtitle)
-                }
-                .disabled(viewModel.state != .reviewing)
-            }
-        } header: {
-            Text(viewModel.accounts.count == 1 ? "1 Code" : "\(viewModel.accounts.count) Codes")
-        } footer: {
-            Text(
-                "Check that Vault's codes work before you delete anything from Google Authenticator.",
-            )
-        }
-    }
-
-    private var unsupportedSection: some View {
-        Section {
-            ForEach(Array(viewModel.unsupportedAccounts.enumerated()), id: \.offset) { _, account in
-                TextAndSubtitle(title: account.title, subtitle: account.subtitle)
-                    .accessibilityElement(children: .combine)
-            }
-        } header: {
-            Text("Can't Be Added")
-        } footer: {
-            Text("Keep using these in Google Authenticator.")
-        }
-    }
-
-    private var emptySection: some View {
-        Section {
-            PlaceholderView(
-                systemIcon: "qrcode",
-                title: "No Codes",
-                subtitle: "This export has no accounts in it.",
-            )
-            .padding()
-            .containerRelativeFrame(.horizontal)
-        }
-    }
-
-    private var failureSection: some View {
-        Section {
-            Label("Something went wrong. None of the codes were added.", systemImage: "xmark.octagon.fill")
-                .foregroundStyle(.red)
         }
     }
 }

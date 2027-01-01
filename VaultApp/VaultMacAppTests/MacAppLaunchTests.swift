@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import Security
 import Testing
 
@@ -70,11 +71,12 @@ struct MacAppLaunchTests {
 
     /// Nothing from Vault is offered to Handoff, the Services menu, documents or AppleScript, and the app has no way in
     /// but its AutoFill extension: no XPC services or login items. Its widget extension only reads the codes the app
-    /// hands it (G98), and its one URL scheme only fills in a new code (`app_opensOnlySetupLinks`).
+    /// hands it (G98), its one URL scheme only fills in a new code (`app_opensOnlySetupLinks`), and the one activity it
+    /// continues only brings codes to choose from (`app_continuesOnlyCredentialExchange`).
     @Test
     func app_hasNoWayInFromOutside() throws {
         for key in [
-            "NSUserActivityTypes", "NSServices", "CFBundleDocumentTypes", "NSAppleScriptEnabled",
+            "NSServices", "CFBundleDocumentTypes", "NSAppleScriptEnabled",
             "OSAScriptingDefinition", "UTExportedTypeDeclarations", "UTImportedTypeDeclarations",
         ] {
             #expect(Bundle.main.object(forInfoDictionaryKey: key) == nil, "\(key)")
@@ -98,7 +100,17 @@ struct MacAppLaunchTests {
         #expect(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] } == ["otpauth"])
     }
 
-    /// The AutoFill extension offers one-time codes and nothing else.
+    /// Codes that another app sends through the system, for the user to choose from (G120), and no other activity. The
+    /// first is the type the system uses, and the second the name Apple's documentation gives for this list.
+    @Test
+    func app_continuesOnlyCredentialExchange() {
+        let types = Bundle.main.object(forInfoDictionaryKey: "NSUserActivityTypes") as? [String]
+
+        #expect(types == [ASCredentialExchangeActivity, "ASCredentialExchangeActivityType"])
+    }
+
+    /// The AutoFill extension offers one-time codes and nothing else. It's also what tells the system that Vault can
+    /// take in codes from other apps.
     @Test
     func autofillExtension_providesOneTimeCodesOnly() throws {
         let plugIn = try #require(Bundle(url: Bundle.main.bundleURL.appending(path: "Contents/PlugIns/VaultMacAutofill.appex")))
@@ -106,7 +118,7 @@ struct MacAppLaunchTests {
             (plugIn.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionAttributes"]
                 as? [String: Any],
         )
-        let capabilities = try #require(attributes["ASCredentialProviderExtensionCapabilities"] as? [String: Bool])
+        let capabilities = try #require(attributes["ASCredentialProviderExtensionCapabilities"] as? NSDictionary)
 
         #expect(capabilities == [
             "ProvidesOneTimeCodes": true,
@@ -114,7 +126,9 @@ struct MacAppLaunchTests {
             "ProvidesPasswords": false,
             "ProvidesTextToInsert": false,
             "ShowsConfigurationUI": false,
-        ])
+            "SupportedCredentialExchangeVersions": ["1.0"],
+            "SupportsCredentialExchange": true,
+        ] as NSDictionary)
     }
 
     /// The widget extension is a widget extension, and nothing else.

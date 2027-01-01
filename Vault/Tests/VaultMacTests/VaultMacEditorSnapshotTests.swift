@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import SwiftUI
 import TestHelpers
 import Testing
@@ -143,7 +144,7 @@ struct VaultMacEditorSnapshotTests {
                 ),
             )
         }
-        await viewModel.review(GoogleAuthenticatorExport(
+        await viewModel.showReview(of: GoogleAuthenticatorExport(
             codes: codes,
             unsupportedAccounts: [.init(issuer: "Old Site", accountName: "ada", reason: .algorithm)],
         ))
@@ -153,6 +154,49 @@ struct VaultMacEditorSnapshotTests {
             as: .macWindow(width: 480, height: 520, appearance: appearance.name),
             named: appearance.rawValue,
         )
+    }
+
+    /// Codes that another app sent: one to choose, one Vault can't add, and what was left out.
+    @Test(arguments: MacAppearance.allCases)
+    func credentialExchangeImport_choosingCodes(appearance: MacAppearance) async throws {
+        let view = try await credentialExchangeImport {
+            .testing(items: [
+                .testing(title: "GitHub", credentials: [.testLogin(userName: "ada@example.com"), .testCode()]),
+                .testing(title: "Old Site", credentials: [.testLogin(userName: "ada"), .testCode(digits: 0)]),
+            ])
+        }
+
+        assertSnapshot(
+            of: view,
+            as: .macWindow(width: 480, height: 520, appearance: appearance.name),
+            named: appearance.rawValue,
+        )
+    }
+
+    @Test
+    func credentialExchangeImport_nothingArrived() async throws {
+        struct NothingForToken: Error {}
+        let view = try await credentialExchangeImport { throw NothingForToken() }
+
+        assertSnapshot(of: view, as: .macWindow(width: 480, height: 520))
+    }
+
+    private func credentialExchangeImport(
+        data: @escaping @MainActor () throws -> ASExportedCredentialData,
+    ) async throws -> some View {
+        let (dataModel, _) = try MacTestVault.make()
+        let viewModel = CredentialExchangeImportViewModel(
+            token: UUID(),
+            dataModel: dataModel,
+            editor: VaultDataModelEditorAdapter(
+                dataModel: dataModel,
+                keyDeriverFactory: VaultKeyDeriverFactoryImpl(),
+            ),
+            defaults: NewItemDefaults(),
+            importCredentials: { _ in try data() },
+        )
+        await viewModel.onAppear()
+        return VaultMacCredentialExchangeImportView(viewModel: viewModel, close: {})
     }
 
     private func googleAuthenticatorImport() throws -> GoogleAuthenticatorImportViewModel {

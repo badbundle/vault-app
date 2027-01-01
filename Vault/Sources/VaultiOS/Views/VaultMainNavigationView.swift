@@ -14,8 +14,8 @@ struct VaultMainNavigationView: View {
     /// view again on every unlock, and a policy of its own would ask again after each (G107).
     let ratingRequestPolicy: RatingRequestPolicy?
     @Binding var pendingOpenItemDetail: Identifier<VaultItem>?
-    /// Site's setup links to show, or `nil` while there's something else to show first.
-    var setupLinks: SetupLinkInbox?
+    /// What other apps and web pages open Vault for, or `nil` while there's something else to show first.
+    var externalRequests: ExternalRequestInbox?
     @Environment(\.presentToast) private var presentToast
 
     @Environment(\.scenePhase) private var scenePhase
@@ -41,7 +41,7 @@ struct VaultMainNavigationView: View {
         vaultDataModel: VaultDataModel,
         injector: VaultInjector,
         pendingOpenItemDetail: Binding<Identifier<VaultItem>?> = .constant(nil),
-        setupLinks: SetupLinkInbox? = nil,
+        externalRequests: ExternalRequestInbox? = nil,
         initialSelection: SidebarItem? = .items,
         ratingRequestPolicy: RatingRequestPolicy? = nil,
     ) {
@@ -51,7 +51,7 @@ struct VaultMainNavigationView: View {
         _vaultDataModel = State(initialValue: vaultDataModel)
         _injector = State(initialValue: injector)
         _pendingOpenItemDetail = pendingOpenItemDetail
-        self.setupLinks = setupLinks
+        self.externalRequests = externalRequests
         _selectedView = State(initialValue: initialSelection)
         self.ratingRequestPolicy = ratingRequestPolicy
     }
@@ -109,7 +109,7 @@ struct VaultMainNavigationView: View {
                     copyActionHandler: VaultRoot.vaultItemCopyHandler,
                     previewActionHandler: VaultRoot.vaultItemPreviewActionHandler,
                     pendingOpenItemDetail: $pendingOpenItemDetail,
-                    setupLinks: setupLinks,
+                    externalRequests: externalRequests,
                 )
                 .navigationBarTitleDisplayMode(.inline)
             case .tags:
@@ -168,8 +168,8 @@ struct VaultMainNavigationView: View {
                 selectedView = .items
             }
         }
-        .onChange(of: setupLinks?.ready, initial: true) { _, link in
-            if link != nil {
+        .onChange(of: externalRequests?.ready, initial: true) { _, request in
+            if request != nil {
                 selectedView = .items
             }
         }

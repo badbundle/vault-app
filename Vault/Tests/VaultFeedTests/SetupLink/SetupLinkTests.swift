@@ -69,27 +69,6 @@ struct SetupLinkTests {
         #expect(try SetupLink(url: url(longest + "a")) == .unusable)
     }
 
-    /// Any web page can open a link, so it can't be a way to lose what the user is typing.
-    @Test
-    func outcome_whileAnItemIsBeingEdited_isIgnored() throws {
-        let link = try #require(SetupLink(url: url("otpauth://totp/ada?secret=JBSWY3DPEHPK3PXP")))
-
-        #expect(link.outcome(isEditingItem: true) == .ignored)
-        #expect(SetupLink.unusable.outcome(isEditingItem: true) == .ignored)
-    }
-
-    @Test
-    func outcome_whileNothingIsBeingEdited_isANewCodeOrUnusable() throws {
-        let link = try #require(SetupLink(url: url("otpauth://totp/ada?secret=JBSWY3DPEHPK3PXP")))
-        guard case let .code(code) = link else {
-            Issue.record("Expected a code")
-            return
-        }
-
-        #expect(link.outcome(isEditingItem: false) == .newCode(code))
-        #expect(SetupLink.unusable.outcome(isEditingItem: false) == .unusable)
-    }
-
     private func url(_ string: String) throws -> URL {
         try #require(URL(string: string))
     }

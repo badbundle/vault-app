@@ -32,7 +32,8 @@ Bradley's, on VAULT-101 (2026-09-29):
    There are no XPC services, no URL schemes or App Intents that read items (the widget's own read only those codes,
    and aren't offered to Shortcuts or Spotlight), no AppleScript, no Services, no Shortcuts actions, no Spotlight or
    Quick Look extensions, and no files outside the App Group's container. The one URL scheme, `otpauth`, only fills in
-   a new code from a site's setup link, for the user to save (VAULT-179, G119).
+   a new code from a site's setup link, for the user to save (VAULT-179, G119). The one activity it continues, the
+   system's Credential Exchange, only brings codes from another app, for the user to choose from (VAULT-178, G120).
 
 Following from those, and from the manifesto:
 
@@ -178,6 +179,10 @@ page locks then (G118).
 A site's setup link (`otpauth://`) opens the new code's editor, filled in, as reading its QR code would. While Vault is
 locked it waits in memory until the user unlocks, and it's dropped if they switch to another app first. While an item is
 being edited, the link is ignored and the sheet says so (G119).
+
+Codes that another app sends through the system (Credential Exchange) open a sheet that lists them, to choose which to
+add, as an import from Google Authenticator does. They wait for the user to unlock, and are ignored while an item is
+being edited, in the same way. Only codes are taken in: anything else is counted, and said to be left out (G120).
 
 ## Each iOS protection on the Mac
 
@@ -633,8 +638,11 @@ is only the app's and the AutoFill extension's, and the widget extension has no 
 
 ### Info.plist
 
-No `NSServices`, `NSAppleScriptEnabled`, `NSUserActivityTypes` or document types. `CFBundleURLTypes` has only
-`otpauth`, for a site's setup links (G119).
+No `NSServices`, `NSAppleScriptEnabled` or document types. `CFBundleURLTypes` has only `otpauth`, for a site's setup
+links (G119). `NSUserActivityTypes` has only the type the system opens Vault with when another app sends it codes
+(G120): `ASCredentialExchangeActivity`, which is the type's value in the SDK, and `ASCredentialExchangeActivityType`, the
+name Apple's documentation gives. The AutoFill extension's `SupportsCredentialExchange` makes the system list Vault
+there. Vault makes no activities of its own, so nothing is offered to Handoff.
 `ITSAppUsesNonExemptEncryption` is `NO`, as on iOS: all encryption is CryptoKit, on the Mac too
 ([`docs/export-compliance.md`](./export-compliance.md)). `LSApplicationCategoryType` is Utilities.
 
@@ -871,7 +879,7 @@ the password, the vault file and keychain, the clipboard and text, windows and c
 and the sandbox. What they found was fixed, or is under Accepted limits in `docs/security-model.md` with its reason.
 They found no way in from outside the app and its extension: no XPC services, URL schemes, App Intents, AppleScript,
 Services, Handoff, Spotlight, network or files outside the App Group. VAULT-179 has since added the `otpauth` scheme,
-which only fills in a new code (G119).
+which only fills in a new code (G119), and VAULT-178 codes sent from another app through the system (G120).
 
 Hands on, on the Mac Studio: Terminal can't list Vault's App Group container ("Operation not permitted"), as macOS
 keeps other apps out of a group container unless the user allows them, and the data protection keychain's items
