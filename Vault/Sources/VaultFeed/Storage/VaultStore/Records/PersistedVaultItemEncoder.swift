@@ -33,6 +33,15 @@ struct PersistedVaultItemEncoder {
             return try encode(newData: item, writeUpdateContext: nil, existing: nil)
         }
     }
+
+    /// Encodes new items that are added together. Each is a millisecond older than the one before it, as newer items
+    /// show first, so they show in the order they're in here.
+    static func encode(newItems items: [VaultItem.Write], currentDate: Date) throws -> [VaultItemRecord] {
+        try items.enumerated().map { index, item in
+            let date = currentDate.addingTimeInterval(-Double(index) / 1000)
+            return try PersistedVaultItemEncoder(currentDate: { date }).encode(item: item)
+        }
+    }
 }
 
 // MARK: - Items

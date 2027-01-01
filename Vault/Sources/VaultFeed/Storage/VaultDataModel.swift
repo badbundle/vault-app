@@ -3,6 +3,7 @@
 import Combine
 import Foundation
 import FoundationExtensions
+import VaultCore
 import VaultKeygen
 
 /// Provides access to the vault data layer for the UI layer.
@@ -662,6 +663,14 @@ extension VaultDataModel {
         hasVisibleItems = Self.showsAnyItems(result)
     }
 
+    /// The codes the feed shows with no search or tag filter, whatever's being searched for now.
+    ///
+    /// A code that only a search shows isn't one of them, so what's done with these never says it's there (MANIFESTO
+    /// C5).
+    public func codesInFeed() async throws -> [OTPAuthCode] {
+        try await vaultStore.retrieve(query: VaultStoreQuery()).items.compactMap(\.item.otpCode)
+    }
+
     /// Whether the feed would show anything for `result`, read with no search or tag filter. An item that couldn't be
     /// read counts, as one that shows.
     private static func showsAnyItems(_ result: VaultRetrievalResult<VaultItem>) -> Bool {
@@ -696,6 +705,18 @@ extension VaultDataModel {
         await reloadItems()
         // Individual sync works for inserts since there's no old value to worry about
         try? await vaultOtpAutofillStore.sync(id: itemID.rawValue, item: item)
+        await updateCurrentPayloadHash()
+        onDataChanged?()
+    }
+
+    /// Adds several items in one save: all of them, or none if it fails.
+    public func insert(items: [VaultItem.Write]) async throws {
+        guard items.isNotEmpty else { return }
+        let itemIDs = try await vaultStore.insert(items: items)
+        await reloadItems()
+        for (itemID, item) in zip(itemIDs, items) {
+            try? await vaultOtpAutofillStore.sync(id: itemID.rawValue, item: item)
+        }
         await updateCurrentPayloadHash()
         onDataChanged?()
     }

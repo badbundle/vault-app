@@ -28,6 +28,10 @@ public final class VaultStoreErroring: VaultStore, VaultTagStoreReader, VaultTag
         throw error
     }
 
+    public func insert(items _: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        throw error
+    }
+
     public func update(id _: Identifier<VaultItem>, item _: VaultItem.Write) async throws {
         throw error
     }

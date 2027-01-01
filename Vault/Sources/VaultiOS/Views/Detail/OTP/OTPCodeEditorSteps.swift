@@ -18,9 +18,19 @@ private struct OTPCodeKeySections: View {
     @Bindable var viewModel: OTPCodeDetailViewModel
     @State private var scanner: CodeScanningManager<OTPCodeScanningHandler>
     @State private var isImagePickerVisible = false
+    @State private var googleAuthenticatorImport: PresentedImport?
+    /// Codes were imported, so there's no code left to make here once the import's sheet has closed.
+    @State private var didImportCodes = false
+    private let intervalTimer: any IntervalTimer
+
+    private struct PresentedImport: Identifiable {
+        let id = UUID()
+        let viewModel: GoogleAuthenticatorImportViewModel
+    }
 
     init(viewModel: OTPCodeDetailViewModel, intervalTimer: any IntervalTimer) {
         self.viewModel = viewModel
+        self.intervalTimer = intervalTimer
         _scanner = State(initialValue: CodeScanningManager(
             intervalTimer: intervalTimer,
             handler: OTPCodeScanningHandler(),
@@ -29,6 +39,15 @@ private struct OTPCodeKeySections: View {
 
     private var strings: OTPCodeDetailViewModel.Strings {
         viewModel.strings
+    }
+
+    private func googleAuthenticatorImportDidClose() {
+        if didImportCodes {
+            viewModel.didImportCodes()
+        } else {
+            // Scanning an export stopped the camera.
+            scanner.startScanning()
+        }
     }
 
     var body: some View {
@@ -43,6 +62,26 @@ private struct OTPCodeKeySections: View {
                     Text("Choose a QR Code Image")
                 }
             }
+
+            Button {
+                googleAuthenticatorImport = viewModel.makeGoogleAuthenticatorImport().map(PresentedImport.init)
+            } label: {
+                FormRow(
+                    image: Image(systemName: "square.and.arrow.down.on.square"),
+                    color: .accentColor,
+                    style: .standard,
+                ) {
+                    Text("Import from Google Authenticator")
+                }
+            }
+            .accessibilityIdentifier("editor.import-google-authenticator")
+            .sheet(item: $googleAuthenticatorImport, onDismiss: googleAuthenticatorImportDidClose) { presented in
+                NavigationStack {
+                    GoogleAuthenticatorImportView(viewModel: presented.viewModel, intervalTimer: intervalTimer) {
+                        didImportCodes = true
+                    }
+                }
+            }
         } header: {
             Text("Scan")
         }
@@ -52,8 +91,14 @@ private struct OTPCodeKeySections: View {
         .onDisappear {
             scanner.disable()
         }
-        .onReceive(scanner.itemScannedPublisher()) { code in
-            viewModel.applyScannedCode(code)
+        .onReceive(scanner.itemScannedPublisher()) { scanned in
+            switch scanned {
+            case let .code(code):
+                viewModel.applyScannedCode(code)
+            case let .googleAuthenticatorExport(part):
+                googleAuthenticatorImport = viewModel.makeGoogleAuthenticatorImport(firstPart: part)
+                    .map(PresentedImport.init)
+            }
         }
 
         Section {

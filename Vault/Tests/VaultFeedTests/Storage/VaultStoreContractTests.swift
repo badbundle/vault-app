@@ -1035,6 +1035,51 @@ struct VaultStoreContractTests {
     }
 
     @Test(arguments: VaultStoreEngine.allCases)
+    func insertItems_addsThemAllAndShowsThemInOrder(engine: VaultStoreEngine) async throws {
+        let sut = try await engine.makeStore(sortOrder: .relativeOrder)
+        await sut.updateCurrentDate { Date(timeIntervalSince1970: 1000) }
+        let existing = try await sut.insert(item: uniqueVaultItem().makeWritable())
+        await sut.updateCurrentDate { Date(timeIntervalSince1970: 1001) }
+        let items = (0 ..< 20).map { _ in uniqueVaultItem().makeWritable() }
+
+        let ids = try await sut.insert(items: items)
+
+        let result = try await sut.retrieve(query: .init())
+        #expect(result.items.map(\.id) == ids + [existing])
+        #expect(result.items.dropLast().map(\.item.otpCode) == items.map(\.item.otpCode))
+        #expect(result.errors == [])
+    }
+
+    @Test(arguments: VaultStoreEngine.allCases)
+    func insertItems_none_changesNothing(engine: VaultStoreEngine) async throws {
+        let sut = try await engine.makeStore()
+
+        let ids = try await sut.insert(items: [])
+
+        #expect(ids == [])
+        #expect(try await sut.hasAnyItems == false)
+    }
+
+    /// The items before the one that fails aren't added either, then or by a later save.
+    @Test(arguments: VaultStoreEngine.allCases)
+    func insertItems_oneCantBeStored_addsNone(engine: VaultStoreEngine) async throws {
+        let sut = try await engine.makeStore()
+        let existing = try await sut.insert(item: uniqueVaultItem().makeWritable())
+
+        await #expect(throws: VaultItemEncodingError.plaintextRecoveryPhraseNotPersistable) {
+            try await sut.insert(items: [
+                uniqueVaultItem().makeWritable(),
+                plaintextRecoveryPhrase().makeWritable(),
+                uniqueVaultItem().makeWritable(),
+            ])
+        }
+
+        #expect(try await sut.storedItemIDs() == [existing.rawValue])
+        let later = try await sut.insert(item: uniqueVaultItem().makeWritable())
+        #expect(try await sut.storedItemIDs() == [existing.rawValue, later.rawValue])
+    }
+
+    @Test(arguments: VaultStoreEngine.allCases)
     func deleteByID_hasNoEffectOnEmptyStore(engine: VaultStoreEngine) async throws {
         let sut = try await engine.makeStore()
         try await sut.delete(id: .new())

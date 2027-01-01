@@ -70,6 +70,11 @@ actor GatedVaultStore: CompleteVaultStore {
         return .new()
     }
 
+    func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        await enter("insertItems")
+        return items.map { _ in .new() }
+    }
+
     func update(id _: Identifier<VaultItem>, item _: VaultItem.Write) async throws {
         await enter("update")
     }

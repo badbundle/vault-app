@@ -237,6 +237,23 @@ extension PersistedLocalVaultStore: VaultStoreWriter {
         }
     }
 
+    @discardableResult
+    public func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        guard items.isNotEmpty else { return [] }
+        do {
+            let records = try PersistedVaultItemEncoder.encode(newItems: items, currentDate: currentDate())
+            for record in records {
+                try modelContext.store(record: record)
+            }
+
+            try modelContext.save()
+            return records.map { Identifier(id: $0.id) }
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+    }
+
     public func update(id: Identifier<VaultItem>, item: VaultItem.Write) async throws {
         let changesSecrets: Bool
         do {

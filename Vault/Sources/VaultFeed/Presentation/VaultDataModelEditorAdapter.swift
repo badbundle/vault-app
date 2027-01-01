@@ -67,7 +67,15 @@ public struct VaultDataModelEditorAdapter {
 
 extension VaultDataModelEditorAdapter: OTPCodeDetailEditor {
     public func createCode(initialEdits: OTPCodeDetailEdits) async throws {
-        let newCodeVaultItem = try VaultItem.Write(
+        try await dataModel.insert(item: makeNewCode(initialEdits: initialEdits))
+    }
+
+    public func createCodes(initialEdits: [OTPCodeDetailEdits]) async throws {
+        try await dataModel.insert(items: initialEdits.map(makeNewCode))
+    }
+
+    private func makeNewCode(initialEdits: OTPCodeDetailEdits) throws -> VaultItem.Write {
+        try VaultItem.Write(
             relativeOrder: initialEdits.relativeOrder,
             userDescription: initialEdits.description,
             color: initialEdits.color,
@@ -87,8 +95,6 @@ extension VaultDataModelEditorAdapter: OTPCodeDetailEditor {
             showInQuickType: initialEdits.showInQuickType,
             previewMode: .titleAndFirstLine,
         )
-
-        try await dataModel.insert(item: newCodeVaultItem)
     }
 
     public func updateCode(id: Identifier<VaultItem>, item: OTPAuthCode, edits: OTPCodeDetailEdits) async throws {

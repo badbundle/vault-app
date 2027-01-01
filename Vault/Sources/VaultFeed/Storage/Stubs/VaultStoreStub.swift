@@ -12,6 +12,7 @@ public final class VaultStoreStub: VaultStore {
     public enum CalledMethod: Equatable, Hashable {
         case retrieve
         case insert
+        case insertItems
         case update
         case delete
         case export
@@ -54,6 +55,14 @@ public final class VaultStoreStub: VaultStore {
         calledMethods.append(.insert)
         insertCallCount += 1
         return try insertHandler(item)
+    }
+
+    public private(set) var insertItemsCallCount = 0
+    public var insertItemsHandler: ([VaultItem.Write]) throws -> [Identifier<VaultItem>] = { $0.map { _ in .new() } }
+    public func insert(items: [VaultItem.Write]) async throws -> [Identifier<VaultItem>] {
+        calledMethods.append(.insertItems)
+        insertItemsCallCount += 1
+        return try insertItemsHandler(items)
     }
 
     public private(set) var updateCallCount = 0

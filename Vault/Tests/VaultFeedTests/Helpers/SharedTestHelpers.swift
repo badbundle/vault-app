@@ -648,3 +648,8 @@ func anyGeneratedPDF(
         vaultToken: vaultToken,
     )
 }
+
+/// An item holding a decrypted recovery phrase, which no store may write.
+func plaintextRecoveryPhrase() -> VaultItem {
+    VaultItem(metadata: anyVaultItemMetadata(), item: .recoveryPhrase(anyRecoveryPhrase()))
+}

@@ -334,11 +334,6 @@ extension RecordVaultStoreTests {
 // MARK: - Helpers
 
 extension RecordVaultStoreTests {
-    /// An item holding a decrypted recovery phrase, which no store may write.
-    private func plaintextRecoveryPhrase() -> VaultItem {
-        VaultItem(metadata: anyVaultItemMetadata(), item: .recoveryPhrase(anyRecoveryPhrase()))
-    }
-
     private struct TestError: Error {}
 
     private static func state(with items: VaultItem...) throws -> VaultRecordState {

@@ -199,6 +199,26 @@ public final class OTPCodeDetailViewModel: DetailViewModel {
         }
     }
 
+    /// Imports codes from Google Authenticator in place of making this one, starting with `firstPart` if one of its QR
+    /// codes was scanned here. `nil` for an existing code.
+    public func makeGoogleAuthenticatorImport(
+        firstPart: GoogleAuthenticatorExportPart? = nil,
+    ) -> GoogleAuthenticatorImportViewModel? {
+        guard case let .creating(_, defaults) = mode else { return nil }
+        return GoogleAuthenticatorImportViewModel(
+            firstPart: firstPart,
+            dataModel: dataModel,
+            editor: editor,
+            defaults: defaults,
+        )
+    }
+
+    /// Closes the editor without making a code, once codes have been imported instead.
+    public func didImportCodes() {
+        guard isInitialCreation else { return }
+        isFinishedSubject.send()
+    }
+
     public func editorSummary(for step: DetailEditorStep) -> String {
         let detail = editingModel.detail
         let parts: [String] = switch step {

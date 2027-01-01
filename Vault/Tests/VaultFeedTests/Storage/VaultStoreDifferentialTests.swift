@@ -81,6 +81,7 @@ private struct DifferentialHarness {
         case 72 ..< 73: try await deleteVault()
         case 73 ..< 81: try await deleteMatchingKillphrase()
         case 81 ..< 84: try await corruptItem()
+        case 84 ..< 90: try await insertItems()
         default: break
         }
         try await expectSameState()
@@ -102,6 +103,23 @@ extension DifferentialHarness {
         try requireSameOutcome(swiftDataResult, recordsResult)
         if case let .success(swiftDataID) = swiftDataResult, case let .success(recordsID) = recordsResult {
             items.append(StorePair(swiftData: swiftDataID.rawValue, records: recordsID.rawValue))
+        }
+    }
+
+    private mutating func insertItems() async throws {
+        let writes = (0 ..< Int.random(in: 0 ... 4, using: &rng)).map { _ in makeWrite() }
+        operation = "insert together \(writes.map(\.description))"
+        let swiftDataResult = await Result(asyncCatching: {
+            try await swiftData.insert(items: writes.map { $0.materialized(for: .swiftData, tags: tags) })
+        })
+        let recordsResult = await Result(asyncCatching: {
+            try await records.insert(items: writes.map { $0.materialized(for: .records, tags: tags) })
+        })
+        try requireSameOutcome(swiftDataResult, recordsResult)
+        if case let .success(swiftDataIDs) = swiftDataResult, case let .success(recordsIDs) = recordsResult {
+            for (swiftDataID, recordsID) in zip(swiftDataIDs, recordsIDs) {
+                items.append(StorePair(swiftData: swiftDataID.rawValue, records: recordsID.rawValue))
+            }
         }
     }
 

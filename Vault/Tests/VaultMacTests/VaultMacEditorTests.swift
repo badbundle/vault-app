@@ -7,16 +7,25 @@ import VaultCore
 struct VaultMacEditorTests {
     @Test
     func codeScanned_otpauthURI_isTheCode() throws {
-        let code = try #require(VaultMacCodeEditor.code(
+        let scanned = try #require(VaultMacCodeEditor.code(
             scanned: "otpauth://totp/Example:ada@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=6&period=30",
         ))
+        guard case let .code(code) = scanned else {
+            Issue.record("Expected a single code")
+            return
+        }
 
         #expect(code.data.issuer == "Example")
         #expect(code.data.accountName == "ada@example.com")
         #expect(code.type == .totp(period: 30))
     }
 
-    @Test(arguments: ["https://example.com", "not a code", "otpauth://unknown/Example?secret=JBSWY3DPEHPK3PXP"])
+    @Test(arguments: [
+        "https://example.com",
+        "not a code",
+        "otpauth://unknown/Example?secret=JBSWY3DPEHPK3PXP",
+        "otpauth-migration://offline?data=AAAA",
+    ])
     func codeScanned_anythingElse_isNothing(text: String) {
         #expect(VaultMacCodeEditor.code(scanned: text) == nil)
     }

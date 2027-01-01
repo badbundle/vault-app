@@ -762,6 +762,42 @@ final class VaultDataModelTests {
         ])
     }
 
+    @Test
+    func insertItems_savesOnceReloadsAndSyncsEachToTheAutofillStore() async throws {
+        let store = VaultStoreStub()
+        let autofillStore = VaultOTPAutofillStoreMock()
+        let ids = [Identifier<VaultItem>.new(), .new()]
+        store.insertItemsHandler = { _ in ids }
+        let sut = makeSUT(vaultStore: store, vaultOtpAutofillStore: autofillStore)
+
+        try await confirmation("Data change notified", expectedCount: 1) { confirmChange in
+            sut.onDataChanged = { confirmChange() }
+            try await sut.insert(items: [uniqueVaultItem().makeWritable(), uniqueVaultItem().makeWritable()])
+        }
+
+        #expect(store.calledMethods == [
+            .insertItems,
+            .retrieve, // reload items
+            .export, // export for payload hash
+        ])
+        #expect(autofillStore.syncArgValues.map(\.0) == ids.map(\.rawValue))
+    }
+
+    @Test
+    func insertItems_failedSave_throwsAndChangesNothing() async throws {
+        let store = VaultStoreStub()
+        store.insertItemsHandler = { _ in throw TestError() }
+        let autofillStore = VaultOTPAutofillStoreMock()
+        let sut = makeSUT(vaultStore: store, vaultOtpAutofillStore: autofillStore)
+
+        await #expect(throws: TestError.self) {
+            try await sut.insert(items: [uniqueVaultItem().makeWritable()])
+        }
+
+        #expect(store.calledMethods == [.insertItems])
+        #expect(autofillStore.syncCallCount == 0)
+    }
+
     /// The apps register their preview repositories from lazy statics, which can first run inside a view's body. If
     /// the caches were observed, the view that registered one would then observe them, and registering the next, inside
     /// another view's body during a synchronous layout, would evaluate that first view again there and then. It could
