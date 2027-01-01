@@ -32,6 +32,9 @@ struct VaultMacPrivateKeyDetailView: View {
                 summary: PrivateKeyValidationSummary(validation: PrivateKeyValidator.validate(privateKey.key)),
             )
             key
+            VaultMacWrittenCopyCheckButton(original: .privateKey(privateKey)) {
+                isKeyRevealed = false
+            }
             VaultMacDetailFooter(metadata: metadata, tags: tags)
         }
         .onChange(of: appearsActive) { _, isActive in

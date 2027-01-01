@@ -31,6 +31,14 @@ enum AccessibilityIdentifier {
         static let securityStep = "detail.editor.step.security"
     }
 
+    /// Checking a copy the user wrote down, from an item's page.
+    enum WrittenCopy {
+        static let open = "detail.check-written-copy"
+        static let words = "written-copy.words"
+        static let check = "written-copy.check"
+        static let result = "written-copy.result"
+    }
+
     enum EncryptedItem {
         static let password = "encrypted-item.password"
         static let decrypt = "encrypted-item.decrypt"

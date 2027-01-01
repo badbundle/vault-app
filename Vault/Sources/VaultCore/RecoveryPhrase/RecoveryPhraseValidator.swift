@@ -71,15 +71,7 @@ public enum RecoveryPhraseValidator {
         let words = words.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let missing = words.indices.filter { words[$0].isEmpty }
 
-        let wordlistIDs: [RecoveryPhraseWordlist.ID] = switch standard {
-        case .bip39: BIP39Language.allCases.map { .bip39($0) }
-        // Electrum can create seeds using these lists (`electrum/mnemonic.py` `filenames`).
-        case .electrum: [.english, .spanish, .japanese, .portuguese, .chineseSimplified].map { .bip39($0) }
-        case .slip39: [.slip39]
-        case .monero: [.monero]
-        case .other: []
-        }
-        let wordlists = wordlistIDs.compactMap(RecoveryPhraseWordlist.named)
+        let wordlists = standard.wordlistIDs.compactMap(RecoveryPhraseWordlist.named)
         guard standard.isValidated, wordlists.isNotEmpty else {
             return .init(status: .notValidated, missingWordPositions: missing)
         }

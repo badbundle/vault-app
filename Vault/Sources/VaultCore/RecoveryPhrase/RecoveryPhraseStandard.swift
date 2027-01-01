@@ -58,6 +58,18 @@ extension RecoveryPhraseStandard {
         }
     }
 
+    /// The wordlists a phrase of this standard can be from.
+    var wordlistIDs: [RecoveryPhraseWordlist.ID] {
+        switch self {
+        case .bip39: BIP39Language.allCases.map { .bip39($0) }
+        // Electrum can create seeds using these lists (`electrum/mnemonic.py` `filenames`).
+        case .electrum: [.english, .spanish, .japanese, .portuguese, .chineseSimplified].map { .bip39($0) }
+        case .slip39: [.slip39]
+        case .monero: [.monero]
+        case .other: []
+        }
+    }
+
     /// If the words and checksum of this standard can be validated.
     public var isValidated: Bool {
         switch self {

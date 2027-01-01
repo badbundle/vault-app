@@ -88,6 +88,19 @@ struct PrivateKeyDetailViewModelTests {
         #expect(makeSUTCreating().isKeyRevealed)
     }
 
+    /// Against the key as it's saved, not as it's being edited.
+    @Test
+    func makeWrittenCopyCheck_isAgainstTheSavedKey() {
+        let sut = makeSUTEditing(privateKey: PrivateKey(title: "", key: "saved key"))
+        sut.editingModel.detail.key = "edited key"
+
+        let check = sut.makeWrittenCopyCheck()
+        check.typedCopy = "saved key"
+        check.check()
+
+        #expect(check.result?.isMatch == true)
+    }
+
     @Test
     func lock_masksARevealedKey() {
         let sut = makeSUTEditing()

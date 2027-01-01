@@ -17,6 +17,8 @@ struct PrivateKeyDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentError: (any Error)?
     @State private var isShowingDeleteConfirmation = false
+    /// While a written copy of the key is being checked.
+    @State private var writtenCopyCheck: WrittenCopyCheckViewModel?
 
     init(
         editingExisting key: PrivateKey,
@@ -74,12 +76,21 @@ struct PrivateKeyDetailView: View {
                     .privacySensitive()
             }
             keySection
+            WrittenCopyCheckSection {
+                // Masked first, as on an iPad it'd show around the sheet, and it's what the copy says that counts.
+                viewModel.isKeyRevealed = false
+                writtenCopyCheck = viewModel.makeWrittenCopyCheck()
+            }
             DetailPageInfoSections(
                 tags: viewModel.tagsThatAreSelected,
                 entries: viewModel.detailEntries,
             )
         } editorStep: { step in
             editorStep(step)
+        }
+        // Outside the page's cover, so what's been typed isn't lost each time Vault is briefly inactive.
+        .sheet(item: $writtenCopyCheck) { check in
+            WrittenCopyCheckView(item: viewModel, viewModel: check, hiddenNotice: hiddenNotice)
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .background {

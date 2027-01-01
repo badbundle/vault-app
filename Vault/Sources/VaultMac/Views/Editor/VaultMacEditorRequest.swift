@@ -3,7 +3,8 @@ import VaultCore
 import VaultFeed
 import VaultSettings
 
-/// What an editor sheet is open for: a new item of a kind, or an existing one, decrypted if it's encrypted.
+/// What an editor sheet is open for: a new item of a kind, an existing one, decrypted if it's encrypted, or checking a
+/// written copy of one.
 enum VaultMacEditorRequest: Identifiable {
     case newCode
     case newNote
@@ -13,6 +14,7 @@ enum VaultMacEditorRequest: Identifiable {
     case editNote(SecureNote, VaultItem.Metadata, DerivedEncryptionKey?)
     case editRecoveryPhrase(RecoveryPhrase, VaultItem.Metadata, DerivedEncryptionKey)
     case editPrivateKey(PrivateKey, VaultItem.Metadata, DerivedEncryptionKey)
+    case checkWrittenCopy(WrittenCopyCheckViewModel.Original)
 
     var id: String {
         switch self {
@@ -25,6 +27,7 @@ enum VaultMacEditorRequest: Identifiable {
              let .editRecoveryPhrase(_, metadata, _),
              let .editPrivateKey(_, metadata, _):
             metadata.id.id.uuidString
+        case .checkWrittenCopy: "check-written-copy"
         }
     }
 }
@@ -115,6 +118,8 @@ struct VaultMacEditorSheet: View {
                 ),
                 close: close,
             )
+        case let .checkWrittenCopy(original):
+            VaultMacWrittenCopyCheckView(viewModel: .init(original: original), close: close)
         }
     }
 }

@@ -139,6 +139,9 @@ struct VaultMacRecoveryPhraseDetailView: View {
                         .font(.body.monospaced())
                 }
             }
+            VaultMacWrittenCopyCheckButton(original: .recoveryPhrase(phrase)) {
+                areWordsRevealed = false
+            }
             VaultMacDetailFooter(metadata: metadata, tags: tags)
         }
         .onChange(of: appearsActive) { _, isActive in

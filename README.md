@@ -14,6 +14,7 @@ Vault is an open-source iPhone, iPad and Mac app for the secrets you can't affor
 ### Recovery phrases and private keys
 
 - Recovery phrases (crypto wallet seed words), always encrypted and locked. They're checked against the BIP39 (all 10 languages), SLIP-39, Electrum and Monero word lists and checksums, masked until tapped, and can't be copied.
+- Check a Written Copy: type what your paper or metal copy says, and Vault says which words are wrong, without showing any of them.
 - Private keys, protected as recovery phrases are: WIF, extended private keys (xprv, zprv and others), raw hex, Nostr nsec, and OpenPGP, OpenSSH and PEM private keys, or any other text. Vault says what each key is and checks its checksum, and never derives anything from it.
 
 ### When you're forced to unlock it
