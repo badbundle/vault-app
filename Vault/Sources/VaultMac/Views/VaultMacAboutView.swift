@@ -22,7 +22,7 @@ struct VaultMacAboutView: View {
                 .accessibilityHidden(true)
             VStack(spacing: 4) {
                 Text("Vault")
-                    .font(.title.bold())
+                    .font(.system(.title, design: .rounded, weight: .bold))
                 Text(version)
                     .font(.callout)
                     .foregroundStyle(.secondary)

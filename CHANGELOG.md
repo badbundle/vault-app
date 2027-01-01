@@ -22,6 +22,7 @@ Only app binary versions >2.0 should be used in production for this reason.
 
 ### Changed
 
+- On the iPhone and iPad, About opens with Vault's icon and name, as the About page of every Bad Bundle app now does, in place of the description of Vault
 - Vault never asks for a rating until it has been installed for two weeks, including after a backup. It doesn't count or record your use of it: it goes by the date iOS made its folder
 - On iPhone and iPad, Vault uses the system keyboard throughout the app and covers the app switcher preview even with App Lock off
 - Stronger memory protections in Vault, AutoFill and widgets on supported iPhones, iPads and Macs
