@@ -66,8 +66,11 @@ let package = Package(
         // marketing screenshots in device frames. Untagged upstream, so tracks
         // its main branch.
         .package(url: "https://github.com/badbundle/device-screenshot-framer", branch: "main"),
-        // Bad Bundle's other apps, which the About page links to. Shared with GPS.
-        .package(url: "https://github.com/badbundle/bad-bundle-apps", exact: "0.1.2"),
+        // The About page every Bad Bundle app has, with the list of the other apps.
+        .package(
+            url: "https://github.com/badbundle/bad-bundle-apps",
+            revision: "02edae5d58dc4687e6725930f9d3c7092ffff9b7",
+        ),
     ],
     targets: [
         .target(

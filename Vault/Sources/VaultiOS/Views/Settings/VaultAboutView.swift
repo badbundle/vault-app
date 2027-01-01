@@ -1,6 +1,7 @@
 import BadBundleApps
 import Foundation
 import SwiftUI
+import VaultAppIcon
 import VaultFeed
 import VaultSettings
 
@@ -12,7 +13,7 @@ struct VaultAboutView: View {
 
     init(
         viewModel: SettingsViewModel,
-        appVersionText: String = Bundle.main.vaultAboutVersionText,
+        appVersionText: String = Bundle.main.badBundleVersion,
         memoryProtections: [MemoryProtection] = MemoryProtection.active,
         isShowingMemoryProtections: Bool = false,
     ) {
@@ -23,25 +24,17 @@ struct VaultAboutView: View {
     }
 
     var body: some View {
-        Form {
-            headerSection
+        BadBundleAboutPage("Vault", app: .vault, version: appVersionText, notes: ["Open source"]) {
+            VaultAppIconView()
+        } content: {
             generalSection
             policySection
-            moreAppsSection
-            mastheadSection
+        } footnote: {
+            // They open when they're wanted.
+            if !memoryProtections.isEmpty {
+                memoryProtectionList
+            }
         }
-        .navigationTitle("About")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var headerSection: some View {
-        PlaceholderView(
-            systemIcon: "info.bubble.fill",
-            title: "About Vault",
-            subtitle: "Vault has been designed from scratch to store your highly sensitive data that you cannot afford to either lose or leak. It's developed in the open and is completely free to use.",
-        )
-        .padding()
-        .containerRelativeFrame(.horizontal)
     }
 
     private var generalSection: some View {
@@ -113,40 +106,6 @@ struct VaultAboutView: View {
         }
     }
 
-    private var moreAppsSection: some View {
-        Section {
-            ForEach(BadBundleApp.all(except: .vault)) { app in
-                BadBundleAppLink(app)
-            }
-        } header: {
-            Text("More Apps")
-        }
-    }
-
-    /// A plain footnote, worded and styled like the one at the end of GPS's settings, plus its "Open source" line:
-    /// Vault is open source, and GPS isn't. The version sits below it, then the memory protections that are on, which
-    /// open when they're wanted.
-    private var mastheadSection: some View {
-        Section {
-            VStack(alignment: .center, spacing: 4) {
-                Text("Copyright 2026 Bad Bundle Limited")
-                Text("Made in the UK")
-                Text("Open source")
-                Text(appVersionText)
-                    .padding(.top, 12)
-                if !memoryProtections.isEmpty {
-                    memoryProtectionList
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.top, 24)
-            .containerRelativeFrame(.horizontal)
-            .noListBackground()
-        }
-    }
-
     private var memoryProtectionList: some View {
         DisclosureGroup("Memory Protections", isExpanded: $isShowingMemoryProtections) {
             VStack(alignment: .center, spacing: 4) {
@@ -189,24 +148,6 @@ private struct FootnoteDisclosureStyle: DisclosureGroupStyle {
             if configuration.isExpanded {
                 configuration.content
             }
-        }
-    }
-}
-
-extension Bundle {
-    fileprivate var vaultAboutVersionText: String {
-        let marketingVersion = object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let buildNumber = object(forInfoDictionaryKey: "CFBundleVersion") as? String
-
-        switch (marketingVersion, buildNumber) {
-        case let (.some(marketingVersion), .some(buildNumber)):
-            return "Version \(marketingVersion) (Build \(buildNumber))"
-        case let (.some(marketingVersion), .none):
-            return "Version \(marketingVersion)"
-        case let (.none, .some(buildNumber)):
-            return "Build \(buildNumber)"
-        case (.none, .none):
-            return "Version unavailable"
         }
     }
 }
