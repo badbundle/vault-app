@@ -6,7 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/badbundle/bad-bundle-apps",
       "state" : {
-        "revision" : "02edae5d58dc4687e6725930f9d3c7092ffff9b7"
+        "revision" : "89f39415d553396ee5ea02434dc791ebc5e23b66",
+        "version" : "0.2.0"
       }
     },
     {

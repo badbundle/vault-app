@@ -67,10 +67,7 @@ let package = Package(
         // its main branch.
         .package(url: "https://github.com/badbundle/device-screenshot-framer", branch: "main"),
         // The About page every Bad Bundle app has, with the list of the other apps.
-        .package(
-            url: "https://github.com/badbundle/bad-bundle-apps",
-            revision: "02edae5d58dc4687e6725930f9d3c7092ffff9b7",
-        ),
+        .package(url: "https://github.com/badbundle/bad-bundle-apps", exact: "0.2.0"),
     ],
     targets: [
         .target(
