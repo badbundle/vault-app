@@ -12,6 +12,7 @@ struct FileBackedContentTests {
             FAQCodesFileContent(),
             FAQBackupsGeneralFileContent(),
             FAQBackupsSecurityFileContent(),
+            FAQSplitBackupFileContent(),
             FAQItemEncryptionFileContent(),
             FAQSyncDevicesFileContent(),
             FAQDuressFileContent(),

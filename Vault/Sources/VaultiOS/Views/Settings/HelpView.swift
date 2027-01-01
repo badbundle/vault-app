@@ -44,6 +44,9 @@ struct HelpView: View {
             HelpQuestionLink(question: "Are backups secure?") {
                 SettingsDocumentView(title: "Backup Security", content: FAQBackupsSecurityFileContent())
             }
+            HelpQuestionLink(question: "What's a Split Backup?") {
+                SettingsDocumentView(title: "Split Backup", content: FAQSplitBackupFileContent())
+            }
             HelpQuestionLink(question: "How do I move items to another device?") {
                 SettingsDocumentView(title: "Moving Between Devices", content: FAQSyncDevicesFileContent())
             }

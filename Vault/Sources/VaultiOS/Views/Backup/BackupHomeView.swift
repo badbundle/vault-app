@@ -16,6 +16,7 @@ struct BackupHomeView: View {
     @Environment(DeviceAuthenticationService.self) var authenticationService
     @Environment(VaultInjector.self) var injector
     @State private var isShowingPasswordSheet = false
+    @State private var isShowingSplitBackup = false
     /// The latest value from the service's configuration publisher, which doesn't replay.
     @State private var publishedAutoBackupEnabled: Bool?
 
@@ -35,6 +36,9 @@ struct BackupHomeView: View {
             restoreSection
             checkSection
             passwordSection
+            if dataModel.backupPasswordStatus.isSet {
+                splitBackupSection
+            }
         }
         .navigationTitle(Text("Backups"))
         .navigationBarTitleDisplayMode(.inline)
@@ -45,6 +49,7 @@ struct BackupHomeView: View {
                 fileManager: injector.fileManager,
                 directory: injector.fileManager.temporaryDirectory,
             ).deleteAll()
+            splitBackupFiles.deleteAll()
             await dataModel.loadBackupPasswordStatus()
         }
         .sheet(isPresented: $isShowingPasswordSheet) {
@@ -54,6 +59,13 @@ struct BackupHomeView: View {
                 deriverFactory: injector.vaultKeyDeriverFactory,
             ))
         }
+    }
+
+    private var splitBackupFiles: SplitBackupTemporaryFiles {
+        SplitBackupTemporaryFiles(
+            fileManager: injector.fileManager,
+            directory: injector.fileManager.temporaryDirectory,
+        )
     }
 
     // MARK: - Header Section
@@ -157,6 +169,36 @@ struct BackupHomeView: View {
             }
         }
         .animation(.default, value: status)
+    }
+
+    // MARK: - Split Backup Section
+
+    private var splitBackupSection: some View {
+        Section {
+            FormActionRow(
+                "Split Backup",
+                systemImage: "square.split.1x2.fill",
+                kind: .disclosure,
+                actionOptions: [],
+            ) {
+                isShowingSplitBackup = true
+            }
+            .accessibilityIdentifier("backups.split-backup")
+            .sheet(isPresented: $isShowingSplitBackup) {
+                SplitBackupView(viewModel: SplitBackupCreateViewModel(
+                    dataModel: dataModel,
+                    authenticationService: authenticationService,
+                    keyDeriverFactory: injector.vaultKeyDeriverFactory,
+                    clock: injector.clock,
+                    paperSize: BackupCreatePDFViewModel.splitBackupSize(defaults: injector.defaults),
+                    files: splitBackupFiles,
+                ))
+            }
+        } footer: {
+            Text(
+                "Print your backup password on three sheets. Any two open your backups, if you forget it or for someone you trust.",
+            )
+        }
     }
 
     private func passwordActionTitle(for status: VaultDataModel.BackupPasswordStatus) -> String {

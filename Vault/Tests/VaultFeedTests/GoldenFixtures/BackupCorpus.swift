@@ -377,12 +377,22 @@ struct RestoreHarness {
         }
     }
 
+    /// Restores a backup from the corpus with what two sheets of a Split Backup gave, in place of typing its password.
+    func restore(_ entry: BackupCorpusEntry, splitBackup: SplitBackupContents) async throws {
+        let flow = makeImportFlow(context: .merge)
+        switch entry.form {
+        case .pdf: try await flow.handleImport(fromPDF: .success(entry.data()))
+        case .encryptedVault, .qrCodes: try await flow.handleImport(fromEncryptedVault: entry.encryptedVault())
+        }
+        try await finish(flow) { $0.useSplitBackup(splitBackup) }
+    }
+
     /// Restores a PDF as the Backups page does: the import flow detaches the backup and asks for its password, the
     /// password decrypts it in the password screen (`BackupKeyDecryptorViewModel`), and the flow imports it.
     func restore(pdf: Data, password: String, context: BackupImportContext = .merge) async throws {
         let flow = makeImportFlow(context: context)
         await flow.handleImport(fromPDF: .success(pdf))
-        try await finish(flow, password: password)
+        try await finish(flow) { $0.enteredPassword = password }
     }
 
     /// Restores a backup the import flow already has: scanned from QR codes, or read out of a PDF.
@@ -391,7 +401,7 @@ struct RestoreHarness {
     {
         let flow = makeImportFlow(context: context)
         await flow.handleImport(fromEncryptedVault: vault)
-        try await finish(flow, password: password)
+        try await finish(flow) { $0.enteredPassword = password }
     }
 
     /// The import flow, which always asks for the backup's password.
@@ -400,7 +410,10 @@ struct RestoreHarness {
     }
 
     /// Enters the password when the flow asks for it, then imports what it decrypts.
-    private func finish(_ flow: BackupImportFlowViewModel, password: String) async throws {
+    private func finish(
+        _ flow: BackupImportFlowViewModel,
+        enterPassword: (BackupKeyDecryptorViewModel) -> Void,
+    ) async throws {
         guard case let .needsPasswordEntry(encryptedVault) = flow.payloadState else {
             Issue.record("Expected the flow to ask for the password, got \(flow.payloadState)")
             return
@@ -415,7 +428,7 @@ struct RestoreHarness {
             encryptedVaultDecoder: EncryptedVaultDecoderImpl(),
             decryptedVaultSubject: decrypted,
         )
-        passwordScreen.enteredPassword = password
+        enterPassword(passwordScreen)
         await passwordScreen.attemptDecryption()
         #expect(passwordScreen.decryptionKeyState == .validDecryptionKey)
         try flow.handleVaultDecoded(payload: #require(received))

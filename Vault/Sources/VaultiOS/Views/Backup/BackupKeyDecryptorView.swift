@@ -10,25 +10,36 @@ import VaultFeed
 struct BackupKeyDecryptorView: View {
     @State private var viewModel: BackupKeyDecryptorViewModel
     @State private var decryptionTask: Task<Void, Never>?
+    @State private var isScanningSplitBackup = false
     @FocusState private var isPasswordFocused: Bool
+    private let intervalTimer: any IntervalTimer
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(viewModel: BackupKeyDecryptorViewModel) {
+    init(viewModel: BackupKeyDecryptorViewModel, intervalTimer: any IntervalTimer) {
         self.viewModel = viewModel
+        self.intervalTimer = intervalTimer
     }
 
     var body: some View {
         Form {
             headerSection
-            passwordSection
+            if let splitBackup = viewModel.splitBackup {
+                splitBackupSection(note: splitBackup.note)
+            } else {
+                passwordSection
+            }
             decryptSection
+            if viewModel.splitBackup == nil {
+                useSplitBackupSection
+            }
         }
         .navigationTitle(Text("Decrypt Backup"))
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(viewModel.isDecrypting || isDecrypted)
         .animation(.snappy, value: viewModel.isDecrypting)
         .animation(.snappy, value: viewModel.decryptionKeyState)
+        .animation(.snappy, value: viewModel.splitBackup != nil)
         .sensoryFeedback(.success, trigger: isDecrypted) { _, newValue in
             newValue
         }
@@ -49,7 +60,7 @@ struct BackupKeyDecryptorView: View {
             if case let .error(error) = viewModel.decryptionKeyState {
                 AccessibilityNotification.Announcement(error.userTitle).post()
             }
-            isPasswordFocused = true
+            isPasswordFocused = viewModel.splitBackup == nil
         }
         .onDisappear {
             decryptionTask?.cancel()
@@ -81,8 +92,10 @@ struct BackupKeyDecryptorView: View {
     private var headerSection: some View {
         Section {
             BackupHeroHeader(
-                title: "Enter Backup Password",
-                subtitle: "Use the password this backup was made with.",
+                title: viewModel.splitBackup == nil ? "Enter Backup Password" : "Using Split Backup",
+                subtitle: viewModel.splitBackup == nil
+                    ? "Use the password this backup was made with."
+                    : "The password is on the two sheets you scanned.",
                 systemImage: isDecrypted ? "lock.open.fill" : "lock.shield.fill",
                 color: isDecrypted ? .green : .accentColor,
                 iconSize: 56,
@@ -109,6 +122,53 @@ struct BackupKeyDecryptorView: View {
             .onSubmit(decrypt)
             .disabled(viewModel.isDecrypting || isDecrypted)
             .wrongPasswordFeedback(trigger: viewModel.failedAttemptCount)
+        }
+    }
+
+    // MARK: - Split Backup
+
+    private var useSplitBackupSection: some View {
+        Section {
+            FormActionRow(
+                "Use Split Backup",
+                subtitle: "Scan two printed sheets",
+                systemImage: "square.split.1x2.fill",
+                color: .indigo,
+                kind: .disclosure,
+                actionOptions: [],
+            ) {
+                isPasswordFocused = false
+                isScanningSplitBackup = true
+            }
+            .disabled(viewModel.isDecrypting || isDecrypted)
+            .accessibilityIdentifier("backup.use-split-backup")
+            .sheet(isPresented: $isScanningSplitBackup) {
+                NavigationStack {
+                    SplitBackupScannerView(intervalTimer: intervalTimer) { contents in
+                        viewModel.useSplitBackup(contents)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The note is shown, as it's there to be read by whoever has two sheets. The password isn't.
+    private func splitBackupSection(note: String) -> some View {
+        Section {
+            if note.isNotEmpty {
+                Text(note)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            FormActionRow("Type the Password Instead", systemImage: "keyboard") {
+                viewModel.stopUsingSplitBackup()
+            }
+            .disabled(viewModel.isDecrypting || isDecrypted)
+        } header: {
+            Text(note.isEmpty ? "Password" : "Private Note")
+        } footer: {
+            if note.isNotEmpty {
+                Text("Written when the sheets were made. Read it now if you need it: Vault doesn't keep it.")
+            }
         }
     }
 

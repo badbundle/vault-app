@@ -47,7 +47,7 @@ public final class BackupCreatePDFViewModel {
             }
         }
 
-        fileprivate var documentSize: any PDFDocumentSize {
+        var documentSize: any PDFDocumentSize {
             switch self {
             case .a2: A2DocumentSize()
             case .a3: A3DocumentSize()
@@ -63,6 +63,9 @@ public final class BackupCreatePDFViewModel {
         public var aspectRatio: Double {
             documentSize.aspectRatio
         }
+
+        /// The sizes a Split Backup's sheets can be printed on: what's in a home printer, and all of a sheet fits.
+        public static let splitBackupSizes: [Self] = [.a4, .usLetter]
     }
 
     /// Exported PDF document that has been generated.
@@ -111,6 +114,14 @@ public final class BackupCreatePDFViewModel {
     /// hint.
     private static let formerDefaultUserHint =
         "This is my description, which is visible in plain text on the vault backup. You can use the Vault app to import this data if you lose access to your device."
+
+    /// The paper a Split Backup starts out with: Letter if the last PDF backup was on a US size, and A4 otherwise.
+    public static func splitBackupSize(defaults: Defaults) -> Size {
+        switch defaults.get(for: pdfSizeKey) {
+        case .usLetter, .usLegal, .usTabloid, .usLedger: .usLetter
+        case .a2, .a3, .a4, .a5, nil: .a4
+        }
+    }
 
     public private(set) var state: State = .idle
     public var size: Size = .a4

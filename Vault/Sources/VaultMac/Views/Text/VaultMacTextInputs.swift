@@ -154,7 +154,10 @@ struct VaultMacTextEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        guard let textView = scrollView.documentView as? NSTextView, textView.string != text else { return }
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        // AppKit's text view doesn't follow `disabled(_:)` by itself.
+        textView.isEditable = context.environment.isEnabled
+        guard textView.string != text else { return }
         textView.string = text
     }
 

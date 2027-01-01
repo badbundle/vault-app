@@ -107,7 +107,7 @@ enum TransferQRCodes {
             #expect(screen.state == .displayingQR(currentIndex: index, totalCount: count))
             let image = try #require(screen.currentQRCodeImage?.pngData())
             // Off the main actor, which the transfer screen and other tests need meanwhile.
-            let text = await Task.detached { QRCodeReader.text(inPNG: image) }.value
+            let text = await Task.detached { TransferQRCodeReader.text(inPNG: image) }.value
             try codes.append(#require(text, "Code \(index) didn't read"))
             try await timer.finishTimer(at: index)
         }
@@ -153,7 +153,7 @@ enum TransferQRCodes {
 }
 
 /// Reads the text of the QR code in an image, as a camera scanning it would.
-enum QRCodeReader {
+enum TransferQRCodeReader {
     static func text(inPNG png: Data) -> String? {
         guard let code = CIImage(data: png) else { return nil }
         // The renderer draws each module as a pixel. Scaled up, on white, with a margin, it reads reliably.

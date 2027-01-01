@@ -33,6 +33,7 @@ Vault is an open-source iPhone, iPad and Mac app for the secrets you can't affor
 - Automatic encrypted backups to a folder you choose, such as one in iCloud Drive, whenever your items change.
 - Moving the vault to another iPhone, iPad or Mac with QR codes, with no file saved.
 - Check a Backup: make sure a backup opens with its password, without restoring it. Nothing on the device changes.
+- Split Backup: your backup password on three printed sheets. Any two open the backups made with it, and one alone opens nothing. [How it works](./docs/split-backup.md) is published, so the password can be read from two sheets without Vault.
 - Every export is the whole vault, encrypted with its backup password. There's no unencrypted export.
 - Suggest a Password, wherever you set one: six random words to write down, shown once and never kept.
 

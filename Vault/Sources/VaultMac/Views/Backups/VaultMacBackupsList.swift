@@ -56,7 +56,7 @@ struct VaultMacBackupsList: View {
             case .notSet: "Not Set"
             case .set: "Set"
             }
-        case .keepABackup, .transfer, .restore, .check:
+        case .keepABackup, .transfer, .restore, .check, .splitBackup:
             nil
         }
     }

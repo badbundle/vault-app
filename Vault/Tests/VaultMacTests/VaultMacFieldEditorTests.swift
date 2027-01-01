@@ -168,6 +168,21 @@ struct VaultMacFieldEditorTests {
         #expect(!coordinator.undoManager.canUndo)
     }
 
+    /// AppKit's text view doesn't follow SwiftUI's `disabled(_:)` by itself, and what was typed meanwhile would be
+    /// lost.
+    @Test(arguments: [true, false])
+    func noteEditor_disabled_cannotBeEdited(isDisabled: Bool) throws {
+        let host = NSHostingView(
+            rootView: VaultMacTextEditor(text: .constant("Note"), accessibilityLabel: "Note").disabled(isDisabled),
+        )
+        host.frame = .init(x: 0, y: 0, width: 200, height: 100)
+        host.layoutSubtreeIfNeeded()
+
+        let textView = try #require(Self.descendants(of: host).compactMap { $0 as? VaultMacFieldEditor }.first)
+        #expect(textView.isEditable == !isDisabled)
+        #expect(textView.string == "Note")
+    }
+
     /// Secure Keyboard Entry is system-wide, and already on while anything else has it, such as a locked screen's
     /// password field, so this only runs while nothing does.
     @Test(.enabled(if: !IsSecureEventInputEnabled(), "Something else has Secure Keyboard Entry on"))
@@ -246,5 +261,11 @@ struct VaultMacFieldEditorTests {
 
         window.makeFirstResponder(nil)
         #expect(switches.log == ["on", "off", "on", "off"])
+    }
+
+    // MARK: - Helpers
+
+    private static func descendants(of view: NSView) -> [NSView] {
+        view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 }

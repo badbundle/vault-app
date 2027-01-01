@@ -2,10 +2,12 @@ import Combine
 import Foundation
 import FoundationExtensions
 import ImageIO
+import ImageTools
 import PDFKit
 import Testing
 import VaultBackup
 import VaultCore
+import VaultExport
 import VaultKeygen
 @testable import VaultFeed
 
@@ -70,6 +72,35 @@ struct BackupCorpusRestoreTests {
 
         let scanned = try EncryptedVaultCoder().decode(vaultData: TransferQRCodes.join(codes))
         #expect(try scanned == entry.encryptedVault())
+    }
+
+    /// The Split Backup made for a backup's password opens it, whichever two sheets are used, read back off their
+    /// printed pages. The corpus has backups whose key came from each key derivation, and from a v1 key carried on to
+    /// v2.
+    @MainActor
+    @Test(arguments: BackupCorpusEntry.backups)
+    func backup_withAnyTwoSheetsOfASplitBackup_restoresAsItsPasswordDoes(entry: BackupCorpusEntry) async throws {
+        let sheets = try SplitBackup.split(SplitBackupContents(password: BackupCorpus.password, note: "In the safe."))
+        let generator = SplitBackupPDFGenerator(size: A4DocumentSize(), applicationName: "Vault")
+        let pages = try sheets.map { sheet in
+            try #require(generator.makePDF(sheet: sheet, created: Date(timeIntervalSince1970: 1_790_000_000))
+                .dataRepresentation())
+        }
+
+        for (first, second) in [(0, 1), (1, 2), (2, 0)] {
+            let scanner = SplitBackupScanningHandler()
+            _ = try scanner.decode(data: #require(QRCodeReader.codes(in: pages[first]).first))
+            let result = try scanner.decode(data: #require(QRCodeReader.codes(in: pages[second]).first))
+            guard case let .endScanning(.dataRetrieved(contents)) = result else {
+                Issue.record("Expected the two sheets to be enough, got \(result)")
+                return
+            }
+            let harness = try RestoreHarness.plain()
+
+            try await harness.restore(entry, splitBackup: contents)
+
+            #expect(try await harness.vault().items == entry.restoredItems().sortedByID)
+        }
     }
 
     @MainActor
@@ -268,7 +299,7 @@ enum PrintedQRCodes {
         let resources = try #require(page.dictionary.flatMap { $0.dictionary(named: "Resources") })
         return try images(in: resources).map { image in
             let png = try #require(PlatformImagePNG.data(of: image))
-            return try #require(QRCodeReader.text(inPNG: png))
+            return try #require(TransferQRCodeReader.text(inPNG: png))
         }
     }
 
@@ -327,7 +358,7 @@ enum PrintedQRCodes {
     }
 }
 
-/// An image as PNG data, for `QRCodeReader`.
+/// An image as PNG data, for `TransferQRCodeReader`.
 private enum PlatformImagePNG {
     static func data(of image: CGImage) -> Data? {
         let data = NSMutableData()

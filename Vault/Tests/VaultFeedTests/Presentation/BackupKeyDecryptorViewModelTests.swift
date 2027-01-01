@@ -339,6 +339,96 @@ extension BackupKeyDecryptorViewModelTests {
     }
 }
 
+// MARK: - Split Backup
+
+extension BackupKeyDecryptorViewModelTests {
+    /// Two sheets stand in for typing the password, so what they gave opens the backup exactly as typing it would. It
+    /// never shows up in the field.
+    @Test
+    func useSplitBackup_opensTheBackupAsTheTypedPasswordWould() async throws {
+        await withLeakTracking {
+            let decoder = EncryptedVaultDecoderMock()
+            let keys = SharedMutex([KeyData<32>]())
+            decoder.decryptAndDecodeHandler = { key, _ in
+                keys.modify { $0.append(key) }
+                return anyVaultApplicationPayload()
+            }
+            let vault = anyEncryptedVault(salt: Data(hex: "1234567890"))
+            let typed = makeSUT(encryptedVault: vault, encryptedVaultDecoder: decoder)
+            typed.enteredPassword = "correct horse"
+            await typed.attemptDecryption()
+
+            let sut = makeSUT(encryptedVault: vault, encryptedVaultDecoder: decoder)
+            sut.enteredPassword = "something else"
+            sut.useSplitBackup(SplitBackupContents(password: "correct horse", note: "In the safe."))
+
+            #expect(sut.enteredPassword == "")
+            #expect(sut.canAttemptDecryption)
+            await sut.attemptDecryption()
+
+            #expect(sut.decryptionKeyState == .validDecryptionKey)
+            #expect(sut.enteredPassword == "")
+            #expect(keys.value.count == 2)
+            #expect(keys.value.first == keys.value.last)
+        }
+    }
+
+    /// Sheets made before the backup password was changed hold the old one. Saying the password is wrong would make no
+    /// sense, as nobody typed one.
+    @Test
+    func useSplitBackup_madeWithAnotherPassword_saysTheSheetsAreForAnother() async throws {
+        await withLeakTracking {
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
+            let sut = makeSUT(encryptedVaultDecoder: decoder)
+            sut.useSplitBackup(SplitBackupContents(password: "the old one", note: ""))
+
+            await sut.attemptDecryption()
+
+            guard case let .error(error) = sut.decryptionKeyState else {
+                Issue.record("Unexpected state \(sut.decryptionKeyState)")
+                return
+            }
+            #expect(error.userTitle == "These sheets are for a different backup password")
+            #expect(sut.failedAttemptCount == 1)
+        }
+    }
+
+    @Test
+    func stopUsingSplitBackup_goesBackToTyping() async throws {
+        await withLeakTracking {
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in throw EncryptedVaultDecoderError.decryption }
+            let sut = makeSUT(encryptedVaultDecoder: decoder)
+            sut.useSplitBackup(SplitBackupContents(password: "the old one", note: ""))
+            await sut.attemptDecryption()
+
+            sut.stopUsingSplitBackup()
+
+            #expect(sut.splitBackup == nil)
+            #expect(sut.decryptionKeyState == .none)
+            #expect(sut.canAttemptDecryption == false)
+        }
+    }
+
+    /// Once the backup is open, it's too late to change what opened it.
+    @Test
+    func useSplitBackup_afterTheBackupIsOpen_changesNothing() async throws {
+        await withLeakTracking {
+            let decoder = EncryptedVaultDecoderMock()
+            decoder.decryptAndDecodeHandler = { _, _ in anyVaultApplicationPayload() }
+            let sut = makeSUT(encryptedVaultDecoder: decoder)
+            sut.enteredPassword = "hello"
+            await sut.attemptDecryption()
+
+            sut.useSplitBackup(SplitBackupContents(password: "another", note: ""))
+
+            #expect(sut.splitBackup == nil)
+            #expect(sut.decryptionKeyState == .validDecryptionKey)
+        }
+    }
+}
+
 // MARK: - Helpers
 
 extension BackupKeyDecryptorViewModelTests {

@@ -35,6 +35,8 @@ What Vault uses, and whether it's encryption:
 | --- | --- | --- |
 | AES-GCM for the vault file, encrypted items, recovery phrases, backups and transfers | CryptoKit | Yes, Apple's |
 | The keychain and iOS Data Protection | iOS | Yes, Apple's |
+| AES-GCM and HKDF for a Split Backup's sheets | CryptoKit | Yes, Apple's |
+| Splitting a Split Backup's random key over its sheets, with XOR | Ours | No, see below |
 | PBKDF2, which turns a password into a key | CommonCrypto (Apple's) | No: key derivation is one-way and can't decrypt anything |
 | scrypt and HKDF, which do the same | CryptoSwift | No, as above |
 | Argon2id, which turns the App Lock Password, and since VAULT-128 backup and item passwords, into a key | `CArgon2`, the reference C implementation | No, as above |
@@ -46,6 +48,12 @@ scrypt uses the Salsa20/8 core, but as a mixing step inside a one-way function
 ([RFC 7914](https://www.rfc-editor.org/rfc/rfc7914)), never to encrypt data. The US definition of cryptography
 for data confidentiality leaves out authentication, digital signatures and data integrity
 ([BIS](https://www.bis.gov/learn-support/encryption-controls/cryptography-for-data-confidentiality)).
+
+A Split Backup's password and note are encrypted with CryptoKit's AES-GCM, and its key is derived with CryptoKit's HKDF.
+What's ours is only how that key is shared out: each sheet has random bytes, or the key XORed with random bytes that are
+on another sheet ([`split-backup.md`](./split-backup.md)). It's done to the key and never to the user's data, it's a
+textbook way to split a key rather than an algorithm of our own, and it takes no key itself. So the tier stays the
+first: what makes the data unreadable is Apple's encryption.
 
 scrypt and Argon2 have no implementation in Apple's operating system, and they can't be replaced: backups and vaults
 made with them have to keep opening (G67 in [`security-model.md`](./security-model.md)). PBKDF2 does: VAULT-128 moved

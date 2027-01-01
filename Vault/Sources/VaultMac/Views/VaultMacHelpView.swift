@@ -13,6 +13,7 @@ enum VaultMacHelpPage: String, CaseIterable, Identifiable, Hashable {
     case itemEncryption
     case backups
     case backupSecurity
+    case splitBackup
     case movingBetweenDevices
     case duress
     case termsOfUse
@@ -25,8 +26,8 @@ enum VaultMacHelpPage: String, CaseIterable, Identifiable, Hashable {
     }
 
     static let questions: [VaultMacHelpPage] = [
-        .recoveryPhrases, .privateKeys, .codes, .itemEncryption, .backups, .backupSecurity, .movingBetweenDevices,
-        .duress,
+        .recoveryPhrases, .privateKeys, .codes, .itemEncryption, .backups, .backupSecurity, .splitBackup,
+        .movingBetweenDevices, .duress,
     ]
     static let about: [VaultMacHelpPage] = [.termsOfUse, .privacyPolicy, .libraries, .openSource]
 
@@ -39,6 +40,7 @@ enum VaultMacHelpPage: String, CaseIterable, Identifiable, Hashable {
         case .itemEncryption: "Can I encrypt individual items?"
         case .backups: "Why should I make backups?"
         case .backupSecurity: "Are backups secure?"
+        case .splitBackup: "What's a Split Backup?"
         case .movingBetweenDevices: "How do I move items to another device?"
         case .duress: "What's a duress password?"
         case .termsOfUse: titles.termsOfUseTitle
@@ -57,6 +59,7 @@ enum VaultMacHelpPage: String, CaseIterable, Identifiable, Hashable {
         case .itemEncryption: FAQItemEncryptionFileContent()
         case .backups: FAQBackupsGeneralFileContent()
         case .backupSecurity: FAQBackupsSecurityFileContent()
+        case .splitBackup: FAQSplitBackupFileContent()
         case .movingBetweenDevices: FAQSyncDevicesFileContent()
         case .duress: FAQDuressFileContent()
         case .termsOfUse: TermsOfServiceContent()
